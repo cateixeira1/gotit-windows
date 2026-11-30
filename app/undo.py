@@ -30,6 +30,14 @@ class DeltaEntry:
     diff: dict
 
 
+@dataclass
+class CompoundEntry:
+    """Vários passos que a pessoa vê como um só (ex.: texto arrastado para fora do parágrafo:
+    sai do texto e vira um objeto)."""
+    label: str
+    entries: list
+
+
 class History(QObject):
     changed = Signal()
 
@@ -104,6 +112,20 @@ class History(QObject):
         self._trim()
         self.changed.emit()
 
+    def begin_group(self) -> int:
+        self.break_group()
+        self._truncate()
+        return self.index
+
+    def end_group(self, start: int, label: str) -> None:
+        if self.index - start <= 1:
+            return
+        parts = self.entries[start:self.index]
+        del self.entries[start:self.index]
+        self.entries.insert(start, CompoundEntry(label, parts))
+        self.index = start + 1
+        self.changed.emit()
+
     def can_undo(self) -> bool:
         return self.index > 0
 
@@ -122,10 +144,7 @@ class History(QObject):
         entry = self.entries[self.index - 1]
         self.applying = True
         try:
-            if isinstance(entry, TextEntry):
-                self._text(entry, undo=True)
-            else:
-                self.editor.scene.apply_states({k: v[0] for k, v in entry.diff.items()})
+            self._apply(entry, undo=True)
         finally:
             self.applying = False
         self.index -= 1
@@ -138,15 +157,21 @@ class History(QObject):
         entry = self.entries[self.index]
         self.applying = True
         try:
-            if isinstance(entry, TextEntry):
-                self._text(entry, undo=False)
-            else:
-                self.editor.scene.apply_states({k: v[1] for k, v in entry.diff.items()})
+            self._apply(entry, undo=False)
         finally:
             self.applying = False
         self.index += 1
         self.changed.emit()
         self.editor.content_changed()
+
+    def _apply(self, entry, undo: bool) -> None:
+        if isinstance(entry, CompoundEntry):
+            for e in (reversed(entry.entries) if undo else entry.entries):
+                self._apply(e, undo)
+        elif isinstance(entry, TextEntry):
+            self._text(entry, undo=undo)
+        else:
+            self.editor.scene.apply_states({k: v[0 if undo else 1] for k, v in entry.diff.items()})
 
     def _text(self, entry: TextEntry, undo: bool) -> None:
         item = entry.item

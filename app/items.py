@@ -503,7 +503,7 @@ class TextBoxItem(TextBlock):
 
 
 class TableItem(TextBlock):
-    click_edits = False
+    click_edits = True       # clicar numa célula põe o cursor nela; arrastar (de qualquer ponto) move a tabela
     """Tabela simples: células de texto, linhas e colunas, linha de cabeçalho, bordas."""
     kind = "table"
     auto_height = True

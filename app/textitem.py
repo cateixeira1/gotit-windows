@@ -179,6 +179,21 @@ class EditableText(QGraphicsTextItem):
                 self._check_click = True        # o soltar deste clique não mexe no texto
                 event.accept()
                 return
+        if event.button() == Qt.MouseButton.LeftButton and not event.modifiers() and ed is not None \
+                and self.textInteractionFlags() & Qt.TextInteractionFlag.TextEditable:
+            c = self.textCursor()
+            hit = self.document().documentLayout().hitTest(event.pos(), Qt.HitTestAccuracy.ExactHit)
+            if c.hasSelection() and hit >= 0 and c.selectionStart() <= hit < c.selectionEnd():
+                # apertou dentro do trecho selecionado: arrastar leva o trecho para fora do texto
+                self._lift = {"kind": "text", "press": event.screenPos(), "scene": event.scenePos(), "hit": hit}
+                event.accept()
+                return
+            probe = QTextCursor(self.document())
+            probe.setPosition(max(0, self.document().documentLayout().hitTest(event.pos(), Qt.HitTestAccuracy.FuzzyHit)))
+            if probe.currentTable() is not None:
+                # numa tabela: clicar põe o cursor na célula; arrastar move a tabela
+                self._lift = {"kind": "table", "press": event.screenPos(), "scene": event.scenePos(),
+                              "table": probe.currentTable()}
         if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             href = self.document().documentLayout().anchorAt(event.pos())
             ed = self.editor()
@@ -188,7 +203,23 @@ class EditableText(QGraphicsTextItem):
                 return
         super().mousePressEvent(event)
 
+    _lift = None            # arrastar o trecho selecionado ou a tabela (ver Editor.lift_*)
+
     def mouseMoveEvent(self, event) -> None:
+        lift = self._lift
+        if lift is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            ed = self.editor()
+            if not lift.get("active") and (event.screenPos() - lift["press"]).manhattanLength() >= 6 and ed is not None:
+                lift["active"] = ed.lift_start(self, lift)
+                if not lift["active"]:
+                    self._lift = None
+            if lift.get("active") and ed is not None:
+                ed.lift_move(self, lift, event.scenePos())
+                event.accept()
+                return
+            if lift["kind"] == "text":
+                event.accept()
+                return
         if self._rpress is not None and event.buttons() & Qt.MouseButton.RightButton:
             start_pos, start = self._rpress
             if not self._rdrag and start >= 0 and (event.pos() - start_pos).manhattanLength() >= 4:
@@ -211,6 +242,19 @@ class EditableText(QGraphicsTextItem):
     _check_click = False
 
     def mouseReleaseEvent(self, event) -> None:
+        lift, self._lift = self._lift, None
+        if lift is not None and event.button() == Qt.MouseButton.LeftButton:
+            ed = self.editor()
+            if lift.get("active") and ed is not None:
+                ed.lift_drop(self, lift, event.scenePos())
+                event.accept()
+                return
+            if lift["kind"] == "text":
+                c = self.textCursor()           # clique (sem arrastar) no trecho: só põe o cursor
+                c.setPosition(lift["hit"])
+                self.setTextCursor(c)
+                event.accept()
+                return
         if self._check_click and event.button() == Qt.MouseButton.LeftButton:
             self._check_click = False
             event.accept()

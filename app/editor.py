@@ -303,6 +303,116 @@ class Editor(QWidget):
         finally:
             doc.contentsChanged.connect(self.keep_timer.start)
 
+    # ------------------------------------------------------------------ arrastar texto e tabelas
+    def _story_text_width(self, src) -> float:
+        doc = src.document()
+        w = doc.textWidth() if doc.textWidth() > 0 else doc.pageSize().width()
+        if src is self.scene.story:
+            return self.text_width()
+        return max(60.0, w - 2 * doc.documentMargin())
+
+    def lift_start(self, src, lift: dict) -> bool:
+        """Começo do arraste: o trecho selecionado (ou a tabela) segue o mouse por cima de tudo.
+        Uma tabela que já é um objeto (ou está numa caixa) só anda junto com o objeto."""
+        from PySide6.QtWidgets import QGraphicsTextItem
+        sc = self.scene
+        if sc is None:
+            return False
+        owner = getattr(src, "owner", None)
+        if lift["kind"] == "table" and owner is not None:
+            lift["owner"], lift["start_pos"] = owner, QPointF(owner.pos())
+            src.clearFocus()
+            sc.begin_change()
+            return True
+        doc = src.document()
+        c = QTextCursor(src.textCursor())
+        if lift["kind"] == "table":
+            t = lift["table"]
+            lift["rows"], lift["columns"] = t.rows(), t.columns()
+            c = QTextCursor(doc)
+            c.setPosition(max(0, t.firstPosition() - 1))
+            c.setPosition(min(doc.characterCount() - 1, t.lastPosition() + 1), QTextCursor.MoveMode.KeepAnchor)
+        if not c.hasSelection():
+            return False
+        frag = c.selection()
+        if not frag.toPlainText().strip() and lift["kind"] == "text":
+            return False
+        ghost = QGraphicsTextItem()
+        ghost.document().setDefaultFont(doc.defaultFont())
+        ghost.document().setDocumentMargin(2)
+        ghost.setHtml(frag.toHtml())
+        full = self._story_text_width(src)
+        ghost.setTextWidth(full)
+        if lift["kind"] == "text":
+            ghost.setTextWidth(min(full, ghost.document().idealWidth() + 6))
+        ghost.setOpacity(0.72)
+        ghost.setZValue(1e6)
+        start_rect = doc.documentLayout().blockBoundingRect(doc.findBlock(c.selectionStart()))
+        line = doc.findBlock(c.selectionStart()).layout()
+        x0 = start_rect.left()
+        if lift["kind"] == "text" and line is not None and line.lineCount():
+            ln = line.lineForTextPosition(c.selectionStart() - doc.findBlock(c.selectionStart()).position())
+            if ln.isValid():
+                x0 += ln.cursorToX(c.selectionStart() - doc.findBlock(c.selectionStart()).position())[0]
+        top_left = src.mapToScene(QPointF(x0, start_rect.top()))
+        ghost.setPos(top_left)
+        sc.addItem(ghost)
+        lift.update({"ghost": ghost, "grab": lift["scene"] - top_left, "range": c, "src": src})
+        return True
+
+    def lift_move(self, src, lift: dict, scene_pos: QPointF) -> None:
+        if "owner" in lift:
+            owner = lift["owner"]
+            owner.setPos(lift["start_pos"] + (scene_pos - lift["scene"]))
+            self.scene.item_moved(owner)
+            return
+        lift["ghost"].setPos(scene_pos - lift["grab"])
+        self.view.ensureVisible(QRectF(scene_pos, scene_pos).adjusted(-4, -4, 4, 4), 20, 40)
+
+    def lift_drop(self, src, lift: dict, scene_pos: QPointF) -> None:
+        """Soltou: o trecho sai do texto e vira uma caixa de texto (ou tabela) ali, na camada de
+        cima, por cima de qualquer objeto. Um passo só de desfazer."""
+        sc = self.scene
+        if "owner" in lift:
+            sc.end_change("Mover tabela")
+            self.content_changed()
+            return
+        ghost = lift.pop("ghost")
+        table = lift["kind"] == "table"
+        pad = items_mod.TableItem.padding if table else items_mod.TextBoxItem.padding
+        drop = ghost.pos() - QPointF(pad, pad)          # o texto fica onde estava a prévia
+        w = ghost.textWidth() + 2 * pad
+        h = ghost.boundingRect().height() + 2 * pad
+        html = ghost.document().toHtml()
+        plain = ghost.document().toPlainText()
+        sc.removeItem(ghost)
+        label = "Mover tabela" if table else "Mover texto"
+        start = self.history.begin_group()
+        rng = lift["range"]
+        rng.beginEditBlock()
+        rng.removeSelectedText()
+        # sem espaço duplo onde o trecho saiu
+        d = rng.document()
+        p = rng.position()
+        if 0 < p < d.characterCount() - 1 and d.characterAt(p - 1) == " " and d.characterAt(p) in " .,;:!?":
+            rng.deleteChar() if d.characterAt(p) == " " else rng.deletePreviousChar()
+        rng.endEditBlock()
+        page = sc.page_at_y(drop.y() + 4)
+        state = {"id": model.new_id(), "kind": "table" if table else "text", "pageID": sc.page_id_at(page),
+                 "frame": {"x": round(drop.x(), 2), "y": round(drop.y() - page * sc.page_h, 2), "width": round(w, 2),
+                           "height": round(h, 2)},
+                 "z": sc.next_z(), "html": html, "text": plain, "wrap": False,
+                 "fontSize": src.document().defaultFont().pointSizeF() or sc.default_size}
+        if table:
+            state.update({"rows": lift["rows"], "columns": lift["columns"], "header": True})
+        self.stop_all_editing()
+        with sc.change(label):
+            item = sc.add_block(state)
+        self.history.end_group(start, label)
+        sc.clearSelection()
+        item.setSelected(True)
+        self.content_changed()
+
     def update_wrap(self, force: bool = False) -> None:
         """O texto da nota contorna os objetos (ver wrap.py). Não mexe enquanto há algo para
         refazer (mexer apagaria o refazer)."""
