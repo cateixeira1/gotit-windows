@@ -786,8 +786,16 @@ def insert_table(item, rows: int, cols: int) -> None:
     fmt.setCellPadding(5)
     fmt.setCellSpacing(0)
     fmt.setWidth(QTextLength(QTextLength.Type.PercentageLength, 100))
+    # colunas de largura fixa (como no Word): digitar numa célula não empurra as outras
+    fmt.setColumnWidthConstraints([QTextLength(QTextLength.Type.PercentageLength, 100 / cols)] * cols)
     c = item.textCursor()
     c.beginEditBlock()
+    if not c.block().text() and (c.blockFormat().leftMargin() or c.blockFormat().textIndent()):
+        # a tabela começa na margem, mesmo se o parágrafo do clique tinha recuo
+        bf = c.blockFormat()
+        bf.setLeftMargin(0)
+        bf.setTextIndent(0)
+        c.setBlockFormat(bf)
     table = c.insertTable(rows, cols, fmt)
     for col in range(cols):
         cell = table.cellAt(0, col)

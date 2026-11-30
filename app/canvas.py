@@ -46,7 +46,8 @@ class StoryItem(EditableText):
         # linha vazia: o texto começa onde se clicou (recuo até o ponto)
         if event.button() == Qt.MouseButton.LeftButton and not event.modifiers():
             c = self.textCursor()
-            if not c.hasSelection() and not c.block().text() and c.block().textList() is None:
+            if not c.hasSelection() and not c.block().text() and c.block().textList() is None \
+                    and c.currentTable() is None:
                 m = self.canvas._text_margins
                 if event.pos().x() - m["left"] > 12:
                     self.set_pending(event.pos(), reuse_block=True)
@@ -60,15 +61,18 @@ class StoryItem(EditableText):
         if not reuse_block:
             c = self.textCursor()
             c.movePosition(QTextCursor.MoveOperation.End)
-            self.setTextCursor(c)
-        self.document().documentLayout().setProperty("cursorWidth", 0)
+            ed = self.canvas.editor
+            if ed is not None:
+                with ed.keep_scroll():          # o cursor de verdade vai para o fim sem rolar a página
+                    self.setTextCursor(c)
+            else:
+                self.setTextCursor(c)
         self.update()
 
     def clear_pending(self) -> None:
         if self.pending is not None:
             self.prepareGeometryChange()
             self.pending = None
-            self.document().documentLayout().setProperty("cursorWidth", 1)
             self.update()
 
     def apply_pending(self, then=None) -> None:
@@ -123,7 +127,9 @@ class StoryItem(EditableText):
         super().keyPressEvent(event)
 
     def focusOutEvent(self, event):
-        if event.reason() != Qt.FocusReason.PopupFocusReason:
+        # menus e janelas (Inserir tabela, link, assinatura) não desfazem o clique: o que for
+        # inserido entra no ponto clicado
+        if event.reason() not in (Qt.FocusReason.PopupFocusReason, Qt.FocusReason.ActiveWindowFocusReason):
             self.clear_pending()
         super().focusOutEvent(event)
 
@@ -131,7 +137,18 @@ class StoryItem(EditableText):
         from PySide6.QtWidgets import QStyle
         option.state &= ~QStyle.StateFlag.State_HasFocus
         option.state &= ~QStyle.StateFlag.State_Selected
-        super().paint(painter, option, widget)
+        if self.pending is not None:
+            # um cursor só: o de verdade (no fim do texto) some enquanto o clique espera a digitação.
+            # O Qt devolve a largura do cursor sozinho (foco, piscar), por isso a cada desenho.
+            lay = self.document().documentLayout()
+            width = lay.property("cursorWidth")
+            lay.setProperty("cursorWidth", 0)
+            try:
+                super().paint(painter, option, widget)
+            finally:
+                lay.setProperty("cursorWidth", width if width else 1)
+        else:
+            super().paint(painter, option, widget)
         if self.pending is not None and self.hasFocus():
             h = QFontMetricsF(self.document().defaultFont()).height()
             painter.setPen(QPen(QColor("#1F2933"), 1.2))

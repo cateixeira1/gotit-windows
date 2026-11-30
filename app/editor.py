@@ -402,6 +402,7 @@ class Editor(QWidget):
         dlg = dialogs.SignatureDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        self.materialize_pending(item)
         name, second, place = dlg.values()
         if item is self.scene.story and self.scene.focusItem() is not item:
             self.scene.setFocusItem(item)
@@ -926,7 +927,9 @@ class Editor(QWidget):
         if dlg.where.currentData() == "story":
             story = self.scene.story
             self.scene.setFocusItem(story)
+            self.materialize_pending(story)
             textfmt.insert_table(story, rows, cols)
+            self.content_changed()
             return
         w = min(self.text_width(), 120 * cols)
         self._add("table", w, rows * 30 + 4, "Tabela", rows=rows, columns=cols, header=True, text="", html="",
@@ -1727,6 +1730,31 @@ class Editor(QWidget):
             if getattr(it, "editing", False) and hasattr(it, "stop_editing"):
                 it.stop_editing()
 
+    from contextlib import contextmanager
+
+    @contextmanager
+    def keep_scroll(self):
+        """A página fica parada: pôr o cursor do texto num lugar novo (clicar e digitar, clique numa
+        página nova) faz o Qt rolar até o cursor antigo, lá em cima."""
+        h, v = self.view.horizontalScrollBar(), self.view.verticalScrollBar()
+        hv, vv = h.value(), v.value()
+        try:
+            yield
+        finally:
+            h.setValue(hv)
+            v.setValue(vv)
+
+    def materialize_pending(self, item=None) -> None:
+        """Antes de inserir ou formatar: se o cursor da nota está num ponto clicado (clicar e digitar),
+        as linhas até lá entram agora, para o que vier cair ali e não no fim do texto lá em cima."""
+        sc = self.scene
+        if sc is None:
+            return
+        story = sc.story
+        if (item is None or item is story) and story.pending is not None:
+            with self.keep_scroll():
+                story.apply_pending()
+
     def top_clickable(self, pos: QPointF):
         for it in self.scene.items(pos):
             if it.isVisible() and it.acceptedMouseButtons() & Qt.MouseButton.LeftButton:
@@ -1767,17 +1795,20 @@ class Editor(QWidget):
         layout = doc.documentLayout()
         last = layout.blockBoundingRect(doc.lastBlock())
         local = story.mapFromScene(QPointF(x, y))
-        sc.setFocusItem(story)
-        story.setFocus(Qt.FocusReason.MouseFocusReason)
-        if local.y() <= last.bottom():
-            hit = layout.hitTest(local, Qt.HitTestAccuracy.FuzzyHit)
-            c = story.textCursor()
-            c.setPosition(max(0, hit))
-            story.setTextCursor(c)
-            if not c.block().text() and c.block().textList() is None and local.x() - m["left"] > 12:
-                story.set_pending(local, reuse_block=True)
-            return True
-        story.set_pending(local)
+        with self.keep_scroll():
+            sc.setFocusItem(story)
+            story.setFocus(Qt.FocusReason.MouseFocusReason)
+            if local.y() <= last.bottom():
+                hit = layout.hitTest(local, Qt.HitTestAccuracy.FuzzyHit)
+                c = story.textCursor()
+                c.setPosition(max(0, hit))
+                story.setTextCursor(c)
+                # numa célula de tabela o clique só põe o cursor (nada de recuo até o ponto)
+                if not c.block().text() and c.block().textList() is None and c.currentTable() is None \
+                        and local.x() - m["left"] > 12:
+                    story.set_pending(local, reuse_block=True)
+                return True
+            story.set_pending(local)
         return True
 
     def start_cells(self, item, column: int) -> None:
@@ -1834,10 +1865,16 @@ class Editor(QWidget):
         if sc.focusItem() is None and not sc.selectedItems() and not sc.items(pos, Qt.ItemSelectionMode.IntersectsItemShape)[:1]:
             sc.setFocusItem(sc.story)
 
-    def focus_text(self, item, cursor: QTextCursor) -> None:
+    def focus_text(self, item, cursor: QTextCursor, show=None) -> None:
         owner = getattr(item, "owner", None)
         if owner is not None:
             owner.start_editing()
+        if show is not None:
+            with self.keep_scroll():
+                self.scene.setFocusItem(item)
+                item.setTextCursor(cursor)
+            self.view.ensureVisible(show, 30, 80)
+            return
         self.scene.setFocusItem(item)
         item.setTextCursor(cursor)
         self.ensure_cursor_visible(item)
@@ -1865,6 +1902,8 @@ class Editor(QWidget):
         if not targets:
             return
         self.history.break_group()
+        for t in targets:
+            self.materialize_pending(t)
         for t in targets:
             if action == "bold":
                 textfmt.toggle_bold(t)
@@ -2110,6 +2149,7 @@ class Editor(QWidget):
         dlg = dialogs.LinkDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        self.materialize_pending(t)
         url, text = dlg.value()
         if not url:
             return
@@ -2132,6 +2172,7 @@ class Editor(QWidget):
             return
         target = dlg.chosen()[0]
         info = self.store.info(target)
+        self.materialize_pending(t)
         textfmt.insert_link(t, f"gotit://nota/{target}", info.title if info else "nota")
         self.content_changed()
 

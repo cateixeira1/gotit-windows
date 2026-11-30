@@ -21,6 +21,7 @@ class TextEntry:
     last: float = field(default_factory=time.monotonic)
     label: str = "Digitação"
     steps: int = -1
+    where: object = None        # onde a pessoa estava digitando (na cena): o desfazer mostra ali
 
 
 @dataclass
@@ -61,6 +62,7 @@ class History(QObject):
         top = self.entries[self.index - 1] if self.index else None
         # edição juntada à anterior (joinPreviousEditBlock): o Qt avisa de novo, mas continua sendo
         # um passo só no texto; não conta outro (senão o desfazer voltaria passos a mais)
+        where = self._where(item)
         if isinstance(top, TextEntry) and top.item is item and steps == top.steps and self.index == len(self.entries):
             top.last = now
             return
@@ -69,11 +71,21 @@ class History(QObject):
             top.count += 1
             top.last = now
             top.steps = steps
+            top.where = where or top.where
         else:
-            self.entries.append(TextEntry(item, steps=steps))
+            self.entries.append(TextEntry(item, steps=steps, where=where))
             self.index += 1
         self._trim()
         self.changed.emit()
+
+    @staticmethod
+    def _where(item):
+        try:
+            block = item.textCursor().block()
+            r = item.document().documentLayout().blockBoundingRect(block)
+            return item.mapRectToScene(r)
+        except (RuntimeError, AttributeError):
+            return None
 
     def break_group(self) -> None:
         """Colar, mudar de posição ou formatar separam a digitação seguinte."""
@@ -146,4 +158,5 @@ class History(QObject):
                 doc.undo(cursor)
             elif not undo and doc.isRedoAvailable():
                 doc.redo(cursor)
-        self.editor.focus_text(item, cursor)
+        # a tela fica onde a pessoa estava mexendo (e não salta para onde o cursor voltou)
+        self.editor.focus_text(item, cursor, show=entry.where)
