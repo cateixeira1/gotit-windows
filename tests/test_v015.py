@@ -186,7 +186,7 @@ def test_chosen_highlight_color_drives_right_drag(window, qapp, monkeypatch):
 def test_sticky_paste_shrinks_only_when_needed(window, qapp):
     ed = open_new(window, qapp)
     sc, v = ed.scene, ed.view
-    for text, should_shrink in (("Curto.", False), ("Texto longo colado no post-it. " * 14, True)):
+    for text, should_shrink in (("Curto.", False), ("Texto longo colado no post-it. " * 9, True)):
         ed.insert_sticky("#FFE066")
         sk = [b for b in sc.items_by_id.values() if b.kind == "sticky"][-1]
         size0 = sk.text.document().defaultFont().pointSizeF()

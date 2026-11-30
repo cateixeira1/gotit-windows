@@ -352,7 +352,7 @@ class Editor(QWidget):
         c = QTextCursor(doc)
         c.joinPreviousEditBlock() if doc.availableUndoSteps() else c.beginEditBlock()
         scale = 1.0
-        while doc.size().height() > avail + 0.5 and base * scale > 6.5:
+        while doc.size().height() > avail + 0.5 and base * scale > 4.5:
             scale *= 0.92
             f = doc.defaultFont()
             f.setPointSizeF(base * scale)
@@ -362,7 +362,7 @@ class Editor(QWidget):
                 cur.setPosition(pos)
                 cur.setPosition(pos + n, QTextCursor.MoveMode.KeepAnchor)
                 cf = QTextCharFormat()
-                cf.setFontPointSize(max(6.0, (pt or base) * scale))
+                cf.setFontPointSize(max(4.0, (pt or base) * scale))
                 cur.mergeCharFormat(cf)
         c.endEditBlock()
         sticky.data_state["fontSize"] = round(base * scale, 1)
