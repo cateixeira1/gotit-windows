@@ -43,6 +43,7 @@ class StoryItem(EditableText):
         if ed is not None:
             ed.story_pressed()
         super().mousePressEvent(event)
+        self._keep_out_of_wrap(-1)
         # linha vazia: o texto começa onde se clicou (recuo até o ponto)
         if event.button() == Qt.MouseButton.LeftButton and not event.modifiers():
             c = self.textCursor()
@@ -97,18 +98,82 @@ class StoryItem(EditableText):
                 n += 1
                 c.endEditBlock()
                 c.joinPreviousEditBlock()
-        indent = target.x() - self.canvas._text_margins["left"]
+        # o texto contorna os objetos daqui para baixo (antes de medir onde a linha começa)
+        c.endEditBlock()
+        ed = self.canvas.editor
+        if ed is not None:
+            ed.update_wrap(force=True)
+        block = c.block()
+        self.document().markContentsDirty(block.position(), block.length())   # diagrama de novo, já com o contorno
+        layout.blockBoundingRect(block)
+        c.joinPreviousEditBlock()
+        # recuo só da primeira linha (a seta de cima da régua): as linhas seguintes voltam à margem
+        # ou ao lado do objeto que estiver ali, como no Word
+        block = c.block()
+        start = layout.blockBoundingRect(block).left() + (block.layout().lineAt(0).x()
+                                                          if block.layout() and block.layout().lineCount() else 0)
+        indent = target.x() - start
         if indent > 12:
             f = c.blockFormat()
-            f.setLeftMargin(round(indent, 1))
-            f.setTextIndent(0)
+            f.setLeftMargin(0)
+            f.setTextIndent(round(indent, 1))
             c.setBlockFormat(f)
         if then is not None:
             then(c)
         c.endEditBlock()
         self.setTextCursor(c)
 
+    def _wrap_frame_next_to(self, back: bool):
+        """O quadro de contorno logo antes (Backspace) ou logo depois (Delete) do cursor."""
+        import wrap
+        c = self.textCursor()
+        if c.hasSelection():
+            return None
+        doc = self.document()
+        for fr in wrap.wrap_frames(doc):
+            if back and c.atBlockStart() and fr.lastPosition() + 1 == c.position():
+                return fr
+            if not back and c.atBlockEnd() and fr.firstPosition() - 1 == c.position():
+                return fr
+        return None
+
+    def _keep_out_of_wrap(self, before: int) -> None:
+        """O cursor nunca fica dentro de um quadro de contorno (ele não é texto)."""
+        import wrap
+        c = self.textCursor()
+        if not wrap.in_wrap_frame(c):
+            return
+        fr = c.currentFrame()
+        c.setPosition(fr.lastPosition() + 1 if before <= fr.firstPosition() else max(0, fr.firstPosition() - 1),
+                      QTextCursor.MoveMode.KeepAnchor if c.hasSelection() else QTextCursor.MoveMode.MoveAnchor)
+        self.setTextCursor(c)
+
     def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete) and self.pending is None:
+            fr = self._wrap_frame_next_to(event.key() == Qt.Key.Key_Backspace)
+            if fr is not None:
+                # juntar parágrafos separados por um contorno: tira os contornos, junta e eles voltam
+                import wrap
+                doc = self.document()
+                c = self.textCursor()
+                c.beginEditBlock()
+                wrap.strip(doc)
+                if event.key() == Qt.Key.Key_Backspace:
+                    c.deletePreviousChar()
+                else:
+                    c.deleteChar()
+                c.endEditBlock()
+                self.setTextCursor(c)
+                ed = self.canvas.editor
+                if ed is not None:
+                    ed.wrap_timer.start()
+                event.accept()
+                return
+        before = self.textCursor().position()
+        self._key_inner(event)
+        self._keep_out_of_wrap(before)
+
+    def _key_inner(self, event):
         if self.pending is not None:
             key, txt = event.key(), event.text()
             ctrl = bool(event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
@@ -893,8 +958,10 @@ class CanvasScene(QGraphicsScene):
     # ------------------------------------------------------------------ gravar
     def serialize(self) -> dict:
         doc = self.doc
-        text = self.story.document().toPlainText()
-        doc["story"] = {"html": self.story.document().toHtml() if text.strip() or self._story_has_objects() else "",
+        import wrap
+        sd = self.story.document()
+        text = wrap.plain_without(sd)
+        doc["story"] = {"html": wrap.html_without(sd) if text.strip() or self._story_has_objects() else "",
                         "text": text}
         doc["blocks"] = [it.state() for it in sorted(self.items_by_id.values(), key=lambda i: i.zValue())]
         doc["strokes"] = [st.state() for st in self.strokes_by_id.values()]
@@ -902,7 +969,8 @@ class CanvasScene(QGraphicsScene):
         return doc
 
     def _story_has_objects(self) -> bool:
-        return len(self.story.document().rootFrame().childFrames()) > 0
+        import wrap
+        return any(not wrap.is_wrap_frame(f) for f in self.story.document().rootFrame().childFrames())
 
     # ------------------------------------------------------------------ imagens
     def render_page(self, index: int, width_px: int, background: bool = True) -> QImage:

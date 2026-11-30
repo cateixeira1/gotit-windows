@@ -226,6 +226,7 @@ class Editor(QWidget):
         self.state_timer.start()
         self.ink_timer = QTimer(self, singleShot=True, interval=1100, timeout=self._ink_pause)
         self.keep_timer = QTimer(self, singleShot=True, interval=500, timeout=self._update_keep_breaks)
+        self.wrap_timer = QTimer(self, singleShot=True, interval=250, timeout=self.update_wrap)
         self._shortcuts()
         self.tools.show_ink(self.ink["pen"]["color"], self.ink["pen"]["width"])
         self.tools.whole.setChecked(False)
@@ -243,6 +244,7 @@ class Editor(QWidget):
                                  default_font=(family, size))
         self.scene.pagesChanged.connect(lambda: self.thumb_timer.start())
         self.scene.story.document().contentsChanged.connect(self.keep_timer.start)
+        self.scene.story.document().contentsChanged.connect(self.wrap_timer.start)
         self.chrono = ChronologyItem(self)
         if doc.get("kind") == "web":
             self.scene.addItem(self.chrono)
@@ -300,6 +302,40 @@ class Editor(QWidget):
                 self.content_changed()
         finally:
             doc.contentsChanged.connect(self.keep_timer.start)
+
+    def update_wrap(self, force: bool = False) -> None:
+        """O texto da nota contorna os objetos (ver wrap.py). Não mexe enquanto há algo para
+        refazer (mexer apagaria o refazer)."""
+        import wrap
+        sc = self.scene
+        if sc is None or (self.history.applying and not force):
+            return
+        doc = sc.story.document()
+        if doc.isRedoAvailable():
+            return
+        rects = wrap.exclusions(sc)
+        if not rects and not wrap.wrap_frames(doc):
+            return
+        want = wrap.plan(doc, rects, sc.page_h)
+        if wrap.current(doc) == want:
+            return
+        story = sc.story
+        keep = QTextCursor(story.textCursor())          # acompanha as mudanças do texto
+        doc.contentsChanged.disconnect(self.wrap_timer.start)
+        self.history.silent = True
+        try:
+            with self.keep_scroll():
+                if doc.availableUndoSteps() == 0:
+                    doc.setUndoRedoEnabled(False)
+                    wrap.apply(doc, want)
+                    doc.setUndoRedoEnabled(True)
+                else:
+                    wrap.apply(doc, want)
+                if not wrap.in_wrap_frame(keep):
+                    story.setTextCursor(keep)
+        finally:
+            self.history.silent = False
+            doc.contentsChanged.connect(self.wrap_timer.start)
 
     def after_space(self, item) -> None:
         self.history.break_group()
@@ -448,6 +484,7 @@ class Editor(QWidget):
     def content_changed(self) -> None:
         if self.scene is None:
             return
+        self.wrap_timer.start()
         self.dirty = True
         self.save_timer.start()
         self.thumb_timer.start()
@@ -1422,6 +1459,13 @@ class Editor(QWidget):
             m.addAction(icons.icon("connector"), "Conectar a outro objeto").triggered.connect(lambda: self.set_tool("connector"))
         m.addAction(icons.icon("bring-front"), "Trazer para a frente").triggered.connect(lambda: self.bring_to_front(True))
         m.addAction(icons.icon("send-back"), "Enviar para trás").triggered.connect(lambda: self.bring_to_front(False))
+        if not isinstance(item, items_mod.LineItem):
+            import wrap
+            kind = item.data_state.get("kind")
+            wraps = item.data_state.get("wrap", kind != "text") and kind not in wrap.NO_WRAP_KINDS
+            a = m.addAction("O texto da nota contorna" if not wraps else "O texto da nota contorna ✓")
+            a.setToolTip("Desligado: o objeto fica por cima do texto")
+            a.triggered.connect(lambda: self.set_block_field(blocks, "Contorno do texto", wrap=not wraps))
         if item.rotatable:
             m.addAction(icons.icon("rotate"), "Girar 90°").triggered.connect(lambda: self.rotate_selection(90))
         m.addSeparator()

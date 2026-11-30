@@ -238,7 +238,60 @@ class Ruler(QWidget):
             pv["tabs"] = sorted(tabs)
             self.setCursor(Qt.CursorShape.ForbiddenCursor if out else Qt.CursorShape.SizeHorCursor)
         self.preview = pv
+        self._show_guide()
         self.update()
+
+    def _guide_x(self) -> float | None:
+        g, pv = self.geo, self.preview or {}
+        if g is None or self.drag is None:
+            return None
+        vals = dict(g)
+        vals.update(pv)
+        kind = self.drag[0]
+        if kind == "first":
+            return g["origin"] + vals["left"] + vals["first"]
+        if kind in ("left", "both"):
+            return g["origin"] + vals["left"]
+        if kind == "right":
+            return g["origin"] + g["width"] - vals["right"]
+        if kind == "tab" and "tab_at" in pv:
+            return g["origin"] + pv["tab_at"]
+        return None
+
+    def _show_guide(self) -> None:
+        """Linha azul da régua até o pé da página: mostra onde o texto vai começar (ou terminar)."""
+        from PySide6.QtWidgets import QGraphicsLineItem
+        x = self._guide_x()
+        sc = self.editor.scene
+        if x is None or sc is None:
+            self._hide_guide()
+            return
+        v = self.editor.view
+        top = v.mapToScene(0, 0).y()
+        y_ref = self.item.mapToScene(self.item.document().documentLayout().blockBoundingRect(
+            self.item.textCursor().block()).topLeft()).y() if self.item is not None else top
+        page = sc.page_at_y(max(top, y_ref))
+        bottom = (page + 1) * sc.page_h
+        guide = getattr(self, "_guide", None)
+        if guide is None or guide.scene() is not sc:
+            guide = QGraphicsLineItem()
+            pen = QPen(QColor(theme.ACCENT), 1.3)
+            pen.setCosmetic(True)
+            guide.setPen(pen)
+            guide.setZValue(1e6)
+            sc.addItem(guide)
+            self._guide = guide
+        guide.setLine(x, top, x, bottom)
+
+    def _hide_guide(self) -> None:
+        guide = getattr(self, "_guide", None)
+        if guide is not None:
+            try:
+                if guide.scene() is not None:
+                    guide.scene().removeItem(guide)
+            except RuntimeError:
+                pass
+            self._guide = None
 
     def mousePressEvent(self, e):
         if self.geo is None or e.button() != Qt.MouseButton.LeftButton:
@@ -252,11 +305,13 @@ class Ruler(QWidget):
             return
         self.drag = hit if isinstance(hit, tuple) else (hit, None)
         self.preview = {}
+        self._show_guide()
 
     def mouseReleaseEvent(self, e):
         if self.drag is None:
             return
         pv, self.preview, self.drag = self.preview or {}, None, None
+        self._hide_guide()
         if pv:
             self.apply(pv)
         self.update()

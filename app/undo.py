@@ -54,8 +54,10 @@ class History(QObject):
             del self.entries[:extra]
             self.index -= extra
 
+    silent = False          # mudanças automáticas (contorno de objetos) não viram passo próprio
+
     def text_command(self, item) -> None:
-        if self.applying:
+        if self.applying or self.silent:
             return
         now = time.monotonic()
         steps = item.document().availableUndoSteps()

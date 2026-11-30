@@ -459,7 +459,8 @@ def test_click_and_type_anywhere_on_the_page(window, qapp):
     rect = story.document().documentLayout().blockBoundingRect(c.block())
     assert c.block().text() == "Oi"
     assert abs(rect.center().y() - 500) < 20                     # na altura do clique
-    assert abs(m["left"] + c.blockFormat().leftMargin() - 250) < 1   # e no ponto do clique
+    assert abs(m["left"] + c.blockFormat().leftMargin() + c.blockFormat().textIndent() - 250) < 1   # primeira linha no ponto do clique
+    assert c.blockFormat().leftMargin() == 0          # as outras linhas voltam à margem (seta de baixo da régua)
     ed.undo()
     assert story.document().toPlainText() == before            # um passo desfaz tudo
     # clique fora das margens: vai para o ponto mais próximo dentro delas
