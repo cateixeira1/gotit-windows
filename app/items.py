@@ -171,10 +171,11 @@ class BlockItem(QGraphicsObject):
 
     def paint_selection(self, painter: QPainter) -> None:
         s = self._ui_scale()
-        painter.setPen(QPen(ACCENT, 1.4 * s))
+        grouped = self.in_selected_group()
+        painter.setPen(QPen(ACCENT, (0.8 if grouped else 1.4) * s, Qt.PenStyle.DotLine if grouped else Qt.PenStyle.SolidLine))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(self.rect())
-        if not self.resizable:
+        if not self.resizable or grouped:
             return
         painter.setBrush(QColor("white"))
         painter.setPen(QPen(ACCENT, 1.4 * s))
@@ -193,8 +194,13 @@ class BlockItem(QGraphicsObject):
             painter.setBrush(ACCENT)
             painter.drawEllipse(knob, HANDLE * s, HANDLE * s)
 
+    def in_selected_group(self) -> bool:
+        """Parte de um grupo selecionado: as alças são as da moldura do grupo."""
+        gf = getattr(self.canvas, "group_frame", None)
+        return bool(gf is not None and gf.isVisible() and gf.gid and self.data_state.get("group") == gf.gid)
+
     def handle_points(self) -> list[QPointF]:
-        if not self.resizable:
+        if not self.resizable or self.in_selected_group():
             return []
         w, h = self.w, self.h
         pts = [QPointF(0, 0), QPointF(w, 0), QPointF(w, h), QPointF(0, h)]
@@ -278,11 +284,17 @@ class BlockItem(QGraphicsObject):
         shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         proportional = self.keep_aspect or (self.corner_aspect != shift)
         if proportional and hx and vy and r0.height() > 0:
-            ratio = r0.width() / r0.height()
-            if new.width() / max(1e-6, new.height()) > ratio:
-                new.setWidth(new.height() * ratio) if hx == "r" else new.setLeft(new.right() - new.height() * ratio)
+            # o eixo que mais mudou manda (puxar o canto para o lado já aumenta, como no Canva)
+            k = max(new.width() / max(1e-6, r0.width()), new.height() / max(1e-6, r0.height()))
+            w2, h2 = r0.width() * k, r0.height() * k
+            if hx == "r":
+                new.setWidth(w2)
             else:
-                new.setHeight(new.width() / ratio) if vy == "b" else new.setTop(new.bottom() - new.width() / ratio)
+                new.setLeft(new.right() - w2)
+            if vy == "b":
+                new.setHeight(h2)
+            else:
+                new.setTop(new.bottom() - h2)
         target = self.mapToScene(new.topLeft())
         self.resize_to(new.width(), new.height())
         offset = self.mapToScene(QPointF(0, 0)) - self.pos()
@@ -934,8 +946,13 @@ class ImageItem(BlockItem):
     min_w, min_h = 12.0, 12.0
     CAPTION_FONT = 9.0
 
+    def shown_caption(self) -> str:
+        if not self.data_state.get("showCaption"):
+            return ""
+        return (self.data_state.get("caption") or "").strip()
+
     def caption_rect(self) -> QRectF:
-        cap = (self.data_state.get("caption") or "").strip()
+        cap = self.shown_caption()
         if not cap:
             return QRectF()
         fm = QFontMetricsF(self._caption_font())
@@ -955,7 +972,7 @@ class ImageItem(BlockItem):
 
     def paint(self, painter, option, widget=None):
         super().paint(painter, option, widget)
-        cap = (self.data_state.get("caption") or "").strip()
+        cap = self.shown_caption()
         if cap:
             painter.save()
             painter.setFont(self._caption_font())

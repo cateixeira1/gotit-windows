@@ -101,6 +101,9 @@ def apply(app) -> None:
     pal.setColor(QPalette.ColorRole.Text, QColor(INK))
     pal.setColor(QPalette.ColorRole.WindowText, QColor(INK))
     pal.setColor(QPalette.ColorRole.ButtonText, QColor(INK))
+    # dicas (tooltip) claras também no modo escuro do Windows (antes apareciam como um retângulo preto)
+    pal.setColor(QPalette.ColorRole.ToolTipBase, QColor("white"))
+    pal.setColor(QPalette.ColorRole.ToolTipText, QColor(INK))
     pal.setColor(QPalette.ColorRole.Button, QColor(CARD))
     pal.setColor(QPalette.ColorRole.Highlight, QColor(ACCENT))
     pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
@@ -109,6 +112,13 @@ def apply(app) -> None:
     pal.setColor(QPalette.ColorRole.ToolTipText, QColor(INK))
     pal.setColor(QPalette.ColorRole.Link, QColor(ACCENT))
     app.setPalette(pal)
+    try:
+        from PySide6.QtWidgets import QToolTip
+        QToolTip.setPalette(pal)
+        from PySide6.QtCore import Qt as _Qt
+        app.styleHints().setColorScheme(_Qt.ColorScheme.Light)   # o app é claro mesmo no modo escuro
+    except (AttributeError, ImportError):
+        pass
     app.setFont(ui_font(9.5))
     # campos de uma linha nunca ficam mais baixos que a letra (o "g" e o "y" não são cortados,
     # mesmo quando um formulário comprido aperta as linhas)
@@ -119,7 +129,7 @@ def apply(app) -> None:
 
 STYLE = f"""
 QWidget {{ color: {INK}; }}
-QToolTip {{ background: white; color: {INK}; border: 1px solid {LINE}; padding: 4px 6px; border-radius: 6px; }}
+QToolTip {{ background: white; color: {INK}; border: 1px solid {LINE}; padding: 4px 6px; }}
 QMenu {{ background: white; border: 1px solid {LINE}; border-radius: 8px; padding: 5px; }}
 QMenu::item {{ padding: 6px 26px 6px 12px; border-radius: 5px; }}
 QMenu::item:selected {{ background: #E8EEF6; color: {INK}; }}

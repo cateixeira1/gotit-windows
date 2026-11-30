@@ -303,6 +303,72 @@ class Editor(QWidget):
         finally:
             doc.contentsChanged.connect(self.keep_timer.start)
 
+    def group_selection(self) -> None:
+        import grouping
+        blocks = self.selected_blocks()
+        if len(blocks) < 2:
+            self.toast("Selecione dois ou mais objetos para agrupar (Shift+clique ou arraste uma área com o Laço).")
+            return
+        gid = grouping.new_group_id()
+        with self.scene.change("Agrupar"):
+            for it in blocks:
+                it.data_state["group"] = gid
+        self.scene.group_frame.refresh()
+        self.scene.update()
+        self.content_changed()
+
+    def ungroup_selection(self) -> None:
+        import grouping
+        blocks = [b for b in self.selected_blocks() if grouping.group_of(b)]
+        if not blocks:
+            return
+        with self.scene.change("Desagrupar"):
+            for it in blocks:
+                it.data_state.pop("group", None)
+        self.scene.group_frame.refresh()
+        self.scene.update()
+        self.content_changed()
+
+    def fit_sticky(self, sticky) -> bool:
+        """Texto colado num post-it: se não cabe, a letra diminui (tudo na mesma proporção) até
+        caber; se já cabe, fica como foi colado. Junto com o colar no desfazer."""
+        try:
+            doc = sticky.text.document()
+        except (RuntimeError, AttributeError):
+            return False
+        avail = sticky.text_rect().height()
+        if doc.size().height() <= avail + 0.5:
+            return False
+        base = doc.defaultFont().pointSizeF() or 18.0
+        sizes = []
+        block = doc.firstBlock()
+        while block.isValid():
+            it = block.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                sizes.append((frag.position(), frag.length(), frag.charFormat().fontPointSize() or 0.0))
+                it += 1
+            block = block.next()
+        c = QTextCursor(doc)
+        c.joinPreviousEditBlock() if doc.availableUndoSteps() else c.beginEditBlock()
+        scale = 1.0
+        while doc.size().height() > avail + 0.5 and base * scale > 6.5:
+            scale *= 0.92
+            f = doc.defaultFont()
+            f.setPointSizeF(base * scale)
+            doc.setDefaultFont(f)
+            for pos, n, pt in sizes:
+                cur = QTextCursor(doc)
+                cur.setPosition(pos)
+                cur.setPosition(pos + n, QTextCursor.MoveMode.KeepAnchor)
+                cf = QTextCharFormat()
+                cf.setFontPointSize(max(6.0, (pt or base) * scale))
+                cur.mergeCharFormat(cf)
+        c.endEditBlock()
+        sticky.data_state["fontSize"] = round(base * scale, 1)
+        self.content_changed()
+        return True
+
     # ------------------------------------------------------------------ arrastar texto e tabelas
     def _story_text_width(self, src) -> float:
         doc = src.document()
@@ -441,6 +507,9 @@ class Editor(QWidget):
                     doc.setUndoRedoEnabled(True)
                 else:
                     wrap.apply(doc, want)
+                # o Qt guarda as linhas já diagramadas dos parágrafos depois do contorno; sem isto,
+                # o texto continuaria desviando de um objeto que saiu dali
+                doc.markContentsDirty(0, doc.characterCount())
                 if not wrap.in_wrap_frame(keep):
                     story.setTextCursor(keep)
         finally:
@@ -693,6 +762,8 @@ class Editor(QWidget):
         sc("Ctrl+I", lambda: self.fmt("italic"))
         sc("Ctrl+U", lambda: self.fmt("underline"))
         sc("Ctrl+K", self.insert_link)
+        sc("Ctrl+G", self.group_selection)
+        sc("Ctrl+Shift+G", self.ungroup_selection)
         sc("Ctrl+H", self.find_replace)
         sc("Ctrl+F", self.find_replace)
         sc("Ctrl+]", lambda: self.fmt("grow", 1))
@@ -1567,6 +1638,11 @@ class Editor(QWidget):
         m.addSeparator()
         if not isinstance(item, items_mod.LineItem):
             m.addAction(icons.icon("connector"), "Conectar a outro objeto").triggered.connect(lambda: self.set_tool("connector"))
+        import grouping
+        if len(blocks) >= 2 and grouping.selected_group(self.scene) is None:
+            m.addAction(icons.icon("shapes"), "Agrupar (Ctrl+G)").triggered.connect(self.group_selection)
+        if grouping.group_of(item):
+            m.addAction("Desagrupar (Ctrl+Shift+G)").triggered.connect(self.ungroup_selection)
         m.addAction(icons.icon("bring-front"), "Trazer para a frente").triggered.connect(lambda: self.bring_to_front(True))
         m.addAction(icons.icon("send-back"), "Enviar para trás").triggered.connect(lambda: self.bring_to_front(False))
         if not isinstance(item, items_mod.LineItem):
@@ -1650,7 +1726,8 @@ class Editor(QWidget):
     def _caption(self, item, title: str = "Legenda") -> None:
         text, ok = QInputDialog.getText(self, title, title + ":", text=item.data_state.get("caption") or "")
         if ok:
-            self.set_block_field([item], title, caption=text.strip())
+            # legenda escrita pela pessoa aparece embaixo da imagem (o nome do arquivo, não)
+            self.set_block_field([item], title, caption=text.strip(), showCaption=bool(text.strip()))
 
     def crop_image(self, item) -> None:
         crop = item.data_state.get("crop") or {"x": 0, "y": 0, "width": 1, "height": 1}
@@ -1745,7 +1822,10 @@ class Editor(QWidget):
         m.addSeparator()
         sub = m.addMenu(icons.icon("highlight"), "Destacar")
         for title, value in theme.HIGHLIGHTS:
-            sub.addAction(swatch_icon(value), title).triggered.connect(lambda _=False, v=value: self.fmt("highlight", v))
+            a = sub.addAction(swatch_icon(value), title)
+            a.setCheckable(True)
+            a.setChecked(value == self.last_highlight)          # a cor do botão direito fica marcada
+            a.triggered.connect(lambda _=False, v=value: self.pick_highlight(v))
         sub.addAction(swatch_icon(None), "Tirar destaque").triggered.connect(lambda: self.fmt("highlight", None))
         m.addSeparator()
         cite = m.addAction(icons.icon("quote"), "Citação ABNT…")
@@ -2112,7 +2192,11 @@ class Editor(QWidget):
         self.last_highlight = color
         self.settings.setValue("lastHighlight", color)
         self.bar.show_colors()
-        self.fmt("highlight", color)
+        targets = self.target_texts()
+        if targets and targets[0].textCursor().hasSelection():
+            self.fmt("highlight", color)
+        else:
+            self.toast("Cor do marca-texto escolhida: arraste com o botão direito sobre o texto para destacar.", 3000)
 
     def highlight_drag(self, item) -> None:
         """Arrastou com o botão direito sobre o texto: destaca com a cor escolhida."""
@@ -2219,6 +2303,9 @@ class Editor(QWidget):
                 self.paste_objects()
                 return True
             self.history.break_group()
+            owner = getattr(item, "owner", None)
+            if isinstance(owner, items_mod.StickyItem):
+                QTimer.singleShot(0, lambda o=owner: self.fit_sticky(o))
             return False
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and c.currentList() is not None and not c.block().text():
             textfmt.remove_list(item)

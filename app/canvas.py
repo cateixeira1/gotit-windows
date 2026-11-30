@@ -493,6 +493,11 @@ class CanvasScene(QGraphicsScene):
         self.addItem(self.gap)
         self.guides = GuideItem(self)
         self.addItem(self.guides)
+        import grouping
+        self.group_frame = grouping.GroupFrame(self)
+        self.addItem(self.group_frame)
+        self.selectionChanged.connect(self._selection_changed)
+        self._grouping = False
         self.setup_story()
         for state in sorted(doc.get("blocks", []), key=lambda b: b.get("z", 0)):
             self.add_block(state)
@@ -850,6 +855,29 @@ class CanvasScene(QGraphicsScene):
 
     def item_moved(self, item) -> None:
         self.refresh_connectors(getattr(item, "block_id", None))
+        gf = getattr(self, "group_frame", None)
+        if gf is not None and gf.isVisible() and gf._drag is None:
+            gf.refresh()
+
+    def _selection_changed(self) -> None:
+        """Clicou num objeto de um grupo: o grupo inteiro fica selecionado."""
+        import grouping
+        if self._grouping:
+            return
+        self._grouping = True
+        try:
+            for it in list(self.selectedItems()):
+                gid = grouping.group_of(it)
+                if gid:
+                    for m in grouping.members(self, gid):
+                        if not m.isSelected():
+                            m.setSelected(True)
+        finally:
+            self._grouping = False
+        self.group_frame.refresh()
+        for it in self.items_by_id.values():
+            if it.isSelected():
+                it.update()
 
     # ------------------------------------------------------------------ desfazer
     def snapshot(self) -> dict:

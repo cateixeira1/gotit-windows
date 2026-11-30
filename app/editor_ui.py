@@ -379,11 +379,16 @@ class FormatBar(QFrame):
             a.triggered.connect(lambda _=False, v=value: self._pick_color(v))
         self.color.setMenu(m)
         m = QMenu(self)
+        hl_actions = []
         for title, value in theme.HIGHLIGHTS:
             a = m.addAction(swatch_icon(value), title)
+            a.setCheckable(True)
             a.triggered.connect(lambda _=False, v=value: ed.pick_highlight(v))
+            hl_actions.append((value, a))
         m.addSeparator()
         m.addAction(swatch_icon(None), "Tirar destaque").triggered.connect(lambda: ed.fmt("highlight", None))
+        # a cor escolhida fica marcada (é a do clique no botão e do arrastar com o botão direito)
+        m.aboutToShow.connect(lambda: [a.setChecked(v == ed.last_highlight) for v, a in hl_actions])
         self.highlight.setMenu(m)
         m = QMenu(self)
         self.spacing_actions = []

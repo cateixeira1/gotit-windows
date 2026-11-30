@@ -97,7 +97,39 @@ def self_test(report: str) -> int:
     return 0 if result["ok"] else 1
 
 
+def _crash_log() -> None:
+    """Erros vão para um arquivo (sem console, o Windows não mostra nada e o app podia fechar):
+    %LOCALAPPDATA%\\Color Software\\Got It\\logs\\gotit.log. Um erro numa função não fecha o app."""
+    import faulthandler
+    import threading
+    import traceback
+    try:
+        import core
+        folder = core.default_data_dir() / "logs"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "gotit.log"
+        if path.exists() and path.stat().st_size > 2_000_000:
+            path.replace(folder / "gotit.old.log")
+        log = open(path, "a", encoding="utf-8", buffering=1)
+    except OSError:
+        return
+    if sys.stderr is None or getattr(sys, "frozen", False):
+        sys.stderr = log
+    if sys.stdout is None:
+        sys.stdout = log
+    faulthandler.enable(log)
+
+    def hook(kind, value, tb):
+        import datetime
+        log.write(f"\n--- {datetime.datetime.now():%Y-%m-%d %H:%M:%S} ---\n")
+        log.write("".join(traceback.format_exception(kind, value, tb)))
+        log.flush()
+    sys.excepthook = hook
+    threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
+
+
 def main() -> int:
+    _crash_log()
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--data")
     parser.add_argument("--demo")

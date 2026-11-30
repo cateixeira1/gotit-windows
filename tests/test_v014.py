@@ -238,7 +238,8 @@ def test_image_side_handle_stretches_and_caption_shows(window, qapp):
                                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
     QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, p)
     assert it.w > w0 + 80 and abs(it.h - h0) < 1                      # esticou só na horizontal
-    ed.set_block_field([it], "Legenda", caption="Figura 1 — laudo")
+    assert it.caption_rect().isEmpty()                   # o nome do arquivo não vira legenda
+    ed.set_block_field([it], "Legenda", caption="Figura 1 — laudo", showCaption=True)
     cap = it.caption_rect()
     assert not cap.isEmpty() and cap.top() >= it.h and it.boundingRect().contains(cap)
     page = ed.scene.render_page(0, 600)
