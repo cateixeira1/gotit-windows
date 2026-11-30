@@ -10,6 +10,18 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
+
+### Novidades da 0.1.5
+- **O texto contorna os objetos** (como no Word): ao lado de uma imagem, post-it ou forma as linhas começam depois dele; abaixo, voltam à margem. Cada objeto pode ficar "por cima do texto" (menu do objeto › O texto da nota contorna).
+- **Clicar e digitar** usa o recuo só da primeira linha: a seta de baixo da régua fica na margem.
+- **Arrastar o texto selecionado** leva o trecho para fora do parágrafo, como uma caixa por cima de tudo. **Tabelas**: clicar numa célula põe o cursor nela; arrastar de qualquer ponto move a tabela.
+- **Agrupar** (Ctrl+G) e **Desagrupar** (Ctrl+Shift+G): o grupo se seleciona, move e muda de tamanho junto, com uma moldura de 8 alças.
+- **Post-it**: texto colado que não cabe faz a letra diminuir até caber.
+- **Régua**: ao arrastar um marcador, uma linha azul mostra até o pé da página onde o texto vai começar.
+- Cursor: clicar numa página nova não leva mais para a página de cima; o que se insere (tabela, link, assinatura) entra no ponto clicado; desfazer mostra o lugar que se estava editando.
+- Marca-texto: a cor escolhida (na barra ou no menu "Destacar") fica marcada e é a do arrastar com o botão direito.
+- Erros ficam registrados em `%LOCALAPPDATA%\Color Software\Got It\logs\gotit.log`.
+
 ## O que tem
 
 **Menu (à esquerda, como no iPad)**
