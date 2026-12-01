@@ -45,15 +45,74 @@ def fmt_time(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def line_pen(color, width: float, dash: str | None) -> QPen:
-    """Caneta de contorno: contínua, tracejada ("dashed") ou pontilhada ("dotted")."""
-    pen = QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+DASH, DASH_GAP = 4.0, 2.6          # traço e espaço, em larguras da linha
+DOT_STEP = 2.2
+
+
+def dash_pattern(dash: str | None, length_w: float | None, closed: bool = False) -> list[float] | None:
+    """Padrão do tracejado (em larguras da linha) que cabe certinho no comprimento: todos os traços
+    do mesmo tamanho, começando e terminando com um traço inteiro (numa forma fechada, a volta
+    fecha sem um traço pela metade). Sem o comprimento, o padrão de sempre."""
     if dash == "dashed":
-        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
-        pen.setDashPattern([4.0, 2.6])
-    elif dash == "dotted":
-        pen.setDashPattern([0.01, 2.2])
+        if not length_w or length_w <= 0:
+            return [DASH, DASH_GAP]
+        period = DASH + DASH_GAP
+        if closed:
+            n = max(2, round(length_w / period))
+            k = length_w / (n * period)
+        else:
+            n = max(1, round((length_w + DASH_GAP) / period))
+            k = length_w / (n * DASH + (n - 1) * DASH_GAP)
+        return [DASH * k, DASH_GAP * k]
+    if dash == "dotted":
+        if not length_w or length_w <= 0:
+            return [0.01, DOT_STEP]
+        n = max(3 if closed else 1, round(length_w / DOT_STEP))
+        return [0.01, max(0.5, length_w / n - 0.01)]
+    return None
+
+
+def line_pen(color, width: float, dash: str | None, length: float | None = None, closed: bool = False) -> QPen:
+    """Caneta de contorno: contínua, tracejada ("dashed") ou pontilhada ("dotted"). Com o comprimento
+    do traçado, o tracejado é ajustado para que nenhum traço fique de outro tamanho (ver dash_pattern)."""
+    pen = QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    pattern = dash_pattern(dash, (length / width) if length and width > 0 else None, closed)
+    if pattern is not None:
+        if dash == "dashed":
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        pen.setDashPattern(pattern)
     return pen
+
+
+def draw_badge(painter: QPainter, at: QPointF, text: str, s: float, upright: float = 0.0) -> None:
+    """Etiqueta escura com o valor (ex.: "45°") ao lado de ``at``, sempre de pé."""
+    painter.save()
+    painter.translate(at)
+    if upright:
+        painter.rotate(-upright)
+    f = QFont(theme.UI_FONT)
+    f.setPixelSize(max(6, int(round(12 * s))))
+    f.setWeight(QFont.Weight.DemiBold)
+    painter.setFont(f)
+    fm = QFontMetricsF(f)
+    w, h = fm.horizontalAdvance(text) + 14 * s, fm.height() + 6 * s
+    r = QRectF(12 * s, -h / 2, w, h)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(31, 41, 51, 230))
+    painter.drawRoundedRect(r, h / 2, h / 2)
+    painter.setPen(QColor("white"))
+    painter.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+    painter.restore()
+
+
+def degrees_text(angle: float) -> str:
+    a = round(angle) % 360
+    return f"{a}°"
+
+
+def line_angle(p1: QPointF, p2: QPointF) -> float:
+    """Inclinação da linha em graus, como na escola: 0° deitada, 90° em pé (de 0 a 179)."""
+    return (-math.degrees(math.atan2(p2.y() - p1.y(), p2.x() - p1.x()))) % 180
 
 
 class BlockItem(QGraphicsObject):
@@ -193,6 +252,8 @@ class BlockItem(QGraphicsObject):
             painter.drawLine(top, knob)
             painter.setBrush(ACCENT)
             painter.drawEllipse(knob, HANDLE * s, HANDLE * s)
+            if self._drag and self._drag.get("handle") == "rotate":
+                draw_badge(painter, knob, degrees_text(self.rotation()), s, self.rotation())   # graus enquanto gira
 
     def in_selected_group(self) -> bool:
         """Parte de um grupo selecionado: as alças são as da moldura do grupo."""
@@ -304,11 +365,17 @@ class BlockItem(QGraphicsObject):
 
     def mouseReleaseEvent(self, event) -> None:
         was = self._drag
+        moved = self._moving and (event.scenePos() - event.buttonDownScenePos(Qt.MouseButton.LeftButton)).manhattanLength() > 4
         self._drag = None
         self._moving = False
         super().mouseReleaseEvent(event)
         self.canvas.clear_guides()
         self.canvas.end_change("Girar" if was and was["handle"] == "rotate" else "Redimensionar" if was else "Mover")
+        ed = self.canvas.editor
+        if moved and was is None and self.data_state.get("lifted") and ed is not None and self.scene() is not None \
+                and len(self.canvas.selectedItems()) <= 1:
+            # trecho que saiu do texto da nota, solto de novo na folha: volta para o texto
+            QTimer.singleShot(0, lambda p=QPointF(event.scenePos()): ed.return_lifted(self, p) if self.scene() else None)
 
     def mouseDoubleClickEvent(self, event) -> None:
         self.activate(event.pos())
@@ -501,7 +568,8 @@ class TextBoxItem(TextBlock):
         else:
             painter.setBrush(Qt.BrushStyle.NoBrush)
         if border:
-            painter.setPen(line_pen(qcolor(border), float(self.data_state.get("lineWidth") or 1), self.data_state.get("lineDash")))
+            painter.setPen(line_pen(qcolor(border), float(self.data_state.get("lineWidth") or 1), self.data_state.get("lineDash"),
+                                    2 * (self.w + self.h), closed=True))
         elif not fill and (self.isSelected() or self.editing or not self.text.document().toPlainText()) \
                 and not getattr(self.canvas, "exporting", False):
             painter.setPen(QPen(QColor("#B8C2CC"), 1 * self._ui_scale(), Qt.PenStyle.DashLine))
@@ -641,9 +709,10 @@ class ShapeItem(TextBlock):
         painter.setBrush(qcolor(fill) if fill else Qt.BrushStyle.NoBrush)
         width = float(self.data_state.get("lineWidth") or 2)
         stroke = self.data_state.get("stroke") or "#1F2933"
-        painter.setPen(line_pen(qcolor(stroke), width, self.data_state.get("lineDash"))
+        outline = self.outline()
+        painter.setPen(line_pen(qcolor(stroke), width, self.data_state.get("lineDash"), outline.length(), closed=True)
                        if width > 0 else Qt.PenStyle.NoPen)
-        painter.drawPath(self.outline())
+        painter.drawPath(outline)
 
     def content_shape_rect(self):
         return self.rect()
@@ -782,7 +851,7 @@ class LineItem(BlockItem):
         return [self.p1, self.p2]
 
     def boundingRect(self):
-        m = 30.0
+        m = 100.0           # (cabe a etiqueta dos graus enquanto uma ponta é arrastada)
         return QRectF(self.p1, self.p2).normalized().adjusted(-m, -m, m, m)
 
     def shape(self):
@@ -801,7 +870,7 @@ class LineItem(BlockItem):
     def paint_content(self, painter):
         width = float(self.data_state.get("lineWidth") or 2)
         color = qcolor(self.data_state.get("stroke") or "#1F2933")
-        painter.setPen(line_pen(color, width, self.data_state.get("lineDash")))
+        painter.setPen(line_pen(color, width, self.data_state.get("lineDash"), QLineF(self.p1, self.p2).length()))
         painter.drawLine(self.p1, self.p2)
         if self.data_state.get("shape") == "arrow":
             draw_arrow_head(painter, self.p1, self.p2, width, color)
@@ -818,20 +887,43 @@ class LineItem(BlockItem):
                 long, short = HANDLE * 1.7 * s, HANDLE * 0.62 * s
                 w, h = (long, short) if i in (4, 6) else (short, long)
                 painter.drawRoundedRect(QRectF(p.x() - w, p.y() - h, 2 * w, 2 * h), short, short)
+        if self._drag and self._drag.get("handle") in (0, 1):
+            end = self.p1 if self._drag["handle"] == 0 else self.p2
+            draw_badge(painter, end, degrees_text(line_angle(self.p1, self.p2)), s)   # inclinação ao vivo
 
     def _resize_drag(self, handle, event):
         p = event.pos()
+        other = self.p2 if handle == 0 else self.p1
+        d = p - other
+        ln = math.hypot(d.x(), d.y())
+        ang = math.atan2(d.y(), d.x())
         if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            other = self.p2 if handle == 0 else self.p1
-            d = p - other
-            ang = round(math.atan2(d.y(), d.x()) / (math.pi / 4)) * (math.pi / 4)
-            ln = math.hypot(d.x(), d.y())
+            ang = round(ang / (math.pi / 4)) * (math.pi / 4)                   # de 45 em 45 graus
             p = other + QPointF(math.cos(ang) * ln, math.sin(ang) * ln)
+        elif ln > 20:
+            snap = round(ang / (math.pi / 4)) * (math.pi / 4)
+            if abs(math.degrees(ang - snap)) < 2:                              # gruda em 0°, 45°, 90°...
+                p = other + QPointF(math.cos(snap) * ln, math.sin(snap) * ln)
         self.prepareGeometryChange()
         if handle == 0:
             self.p1 = p
         else:
             self.p2 = p
+        self._normalize()
+        self.canvas.item_moved(self)
+
+    def set_angle(self, degrees: float) -> None:
+        """Inclinação exata (0° deitada, 90° em pé), girando em volta do meio e sem mudar o tamanho."""
+        mid = (self.p1 + self.p2) / 2
+        ln = QLineF(self.p1, self.p2).length()
+        cur = line_angle(self.p1, self.p2)
+        # mantém o sentido da seta: a ponta 2 continua "na frente"
+        ang_now = -math.degrees(math.atan2(self.p2.y() - self.p1.y(), self.p2.x() - self.p1.x()))
+        target = ang_now + (degrees - cur)
+        rad = math.radians(-target)
+        half = QPointF(math.cos(rad) * ln / 2, math.sin(rad) * ln / 2)
+        self.prepareGeometryChange()
+        self.p1, self.p2 = mid - half, mid + half
         self._normalize()
         self.canvas.item_moved(self)
 
@@ -1285,7 +1377,7 @@ class ConnectorItem(QGraphicsPathItem):
         color = qcolor(style.get("color") or "#334155")
         width = float(style.get("width") or 2)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = line_pen(color, width, "dashed" if style.get("chronology") else style.get("lineDash"))
+        pen = line_pen(color, width, "dashed" if style.get("chronology") else style.get("lineDash"), self.path().length())
         if self.isSelected():
             glow = QPen(QColor(47, 111, 181, 90), width + 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             painter.setPen(glow)

@@ -90,12 +90,62 @@ class BarFlow(QLayout):
     def __init__(self, parent=None, hspace: int = 10, vspace: int = 2):
         super().__init__(parent)
         self._items: list[tuple] = []       # (QLayoutItem, linha, à direita)
+        self._lead = set()                  # itens presos à esquerda (botão do menu e título)
         self.hspace, self.vspace = hspace, vspace
+        self.center_fn = None               # x (nas coordenadas da barra) do meio da página
 
-    def add(self, widget, row: int, right: bool = False) -> None:
+    def add(self, widget, row: int, right: bool = False, lead: bool = False) -> None:
         self.addChildWidget(widget)
-        self._items.append((QWidgetItem(widget), row, right))
+        item = QWidgetItem(widget)
+        self._items.append((item, row, right))
+        if lead:
+            self._lead.add(id(item))
         self.invalidate()
+
+    def _centered(self, rect, left: int, right_edge: int):
+        """Cada linha de funções fica centralizada sobre o meio da página, entre o título à esquerda e
+        os botões da direita (sem passar por cima deles). None se não couber assim."""
+        if self.center_fn is None:
+            return None
+        center = self.center_fn()
+        if center is None:
+            return None
+        lead = [it for it, r, rt in self._items if id(it) in self._lead and not it.isEmpty()]
+        lead_w = sum(it.sizeHint().width() for it in lead) + self.hspace * len(lead)
+        rows, trail = {0: [], 1: []}, {0: 0, 1: 0}
+        for it, r, rt in self._items:
+            if it.isEmpty() or id(it) in self._lead:
+                continue
+            if rt:
+                trail[r] += it.sizeHint().width() + self.hspace
+            else:
+                rows[r].append(it)
+        widths = {r: sum(it.sizeHint().width() for it in its) + self.hspace * max(0, len(its) - 1)
+                  for r, its in rows.items()}
+        lo = left + lead_w
+        starts = {}
+        for r in (0, 1):
+            hi = right_edge - trail[r] - widths[r]
+            if hi < lo:
+                return None
+            starts[r] = int(min(max(center - widths[r] / 2, lo), hi))
+        placed = {}
+        lx = left
+        for it in lead:
+            placed[id(it)] = lx
+            lx += it.sizeHint().width() + self.hspace
+        for r, its in rows.items():
+            x = starts[r]
+            for it in its:
+                placed[id(it)] = x
+                x += it.sizeHint().width() + self.hspace
+            x = right_edge - trail[r] + self.hspace
+            for it, rr, rt in self._items:
+                if rr == r and rt and not it.isEmpty():
+                    placed[id(it)] = x
+                    x += it.sizeHint().width() + self.hspace
+        return [([(it, placed[id(it)]) for it, rr, _ in self._items if rr == row and id(it) in placed], row)
+                for row in (0, 1)]
 
     # API do QLayout
     def addItem(self, item):
@@ -141,6 +191,10 @@ class BarFlow(QLayout):
         m = self.contentsMargins()
         left, right_edge = rect.x() + m.left(), rect.x() + rect.width() - m.right()
         y = rect.y() + m.top()
+        lines = self._centered(rect, left, right_edge) or self._flow(left, right_edge)
+        return self._place(lines, y, m, apply)
+
+    def _flow(self, left: int, right_edge: int):
         lines = []                       # [(itens [(item, x)], linha lógica)]
         for row in (0, 1):
             trailing = [it for it, r, is_right in self._items if r == row and is_right and not it.isEmpty()]
@@ -171,6 +225,9 @@ class BarFlow(QLayout):
                     lines.insert(start + 1, ([(it, px - shift) for it, px in placed], row))
                 else:
                     lines[start] = (head + placed, row)
+        return lines
+
+    def _place(self, lines, y: int, m, apply: bool) -> int:
         lines = [ln for ln in lines if ln[0]]
         total = 0
         for i, (items, row) in enumerate(lines):
@@ -323,7 +380,8 @@ class FormatBar(QFrame):
                              self.bullets, self.numbers, self.checklist, self.outdent, self.indent, self.spacing, self.sup,
                              self.sub, self.clear, self.link, self.note_link, self.find, self.proof, self.cite,
                              self.signature, self.keep]
-        for w in (group(self.sidebar, self.title, spacing=4), group(self.undo, self.redo), self.style_combo,
+        flow.add(group(self.sidebar, self.title, spacing=4), 0, lead=True)
+        for w in (group(self.undo, self.redo), self.style_combo,
                   group(self.font_combo, self.size_combo, spacing=4),
                   group(self.bold, self.italic, self.underline, self.strike), group(self.color, self.highlight, spacing=2)):
             flow.add(w, 0)
@@ -613,12 +671,16 @@ class ToolsPanel(QScrollArea):
 
         header("Destacar")
         hl = QHBoxLayout()
+        self.hl_buttons = {}
         for title, value in theme.HIGHLIGHTS:
             b = QToolButton()
             b.setIcon(swatch_icon(value))
             b.setIconSize(QSize(22, 22))
-            b.setToolTip(f"Destacar em {title}")
-            b.clicked.connect(lambda _=False, v=value: ed.fmt("highlight", v))
+            b.setCheckable(True)
+            b.setToolTip(f"{title}: destaca o trecho selecionado e passa a ser a cor do botão direito do mouse")
+            # escolher aqui também troca a cor do arrastar com o botão direito (antes só pintava o trecho)
+            b.clicked.connect(lambda _=False, v=value: ed.pick_highlight(v))
+            self.hl_buttons[value] = b
             hl.addWidget(b)
         clear = QToolButton()
         clear.setIcon(swatch_icon(None))
@@ -628,6 +690,7 @@ class ToolsPanel(QScrollArea):
         hl.addWidget(clear)
         hl.addStretch()
         lay.addLayout(hl)
+        self.show_highlight(ed.last_highlight)
 
         header("Página")
         pg = []
@@ -644,6 +707,12 @@ class ToolsPanel(QScrollArea):
     def show_tool(self, tool: str) -> None:
         for key, b in self.tool_buttons.items():
             b.setChecked(key == tool)
+
+    def show_highlight(self, color: str) -> None:
+        """A cor do marca-texto escolhida fica marcada (anel + botão pressionado)."""
+        for value, b in getattr(self, "hl_buttons", {}).items():
+            b.setChecked(value == color)
+            b.setIcon(swatch_icon(value, ring=value == color))
 
     def show_ink(self, color: str, width: float) -> None:
         for b in self.swatches:

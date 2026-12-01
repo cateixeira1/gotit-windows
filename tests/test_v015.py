@@ -134,6 +134,12 @@ def test_drag_selection_and_table_to_top_layer(window, qapp):
     st.setTextCursor(c)
     sc.setFocusItem(st)
     p0 = text_point(st, a + 4)
+    # (0.1.6) solto em cima de um objeto vira caixa por cima; numa área livre volta para o texto
+    ed.insert_sticky("#FFE066", at=p0 + QPointF(0, 220))
+    ed.stop_all_editing()
+    sc.clearSelection()
+    st.setTextCursor(c)
+    sc.setFocusItem(st)
     drag(qapp, ed, p0, p0 + QPointF(40, 260))
     boxes = [x for x in sc.items_by_id.values() if x.kind == "text"]
     assert doc.toPlainText() == "Primeira frase. Terceira."

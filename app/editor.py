@@ -126,6 +126,12 @@ class ChronologyItem(QGraphicsItem):
             items_mod.draw_arrow_head(painter, pa, pb, 1.2, color)
 
 
+def _at(doc, pos: int) -> QTextCursor:
+    c = QTextCursor(doc)
+    c.setPosition(pos)
+    return c
+
+
 class Editor(QWidget):
     saved = Signal(str)
     openRequested = Signal(str)
@@ -183,6 +189,9 @@ class Editor(QWidget):
         body.addLayout(center, 1)
         body.addWidget(self.tools)
         lay.addLayout(body, 1)
+        self.bar.flow.center_fn = self.bar_center
+        self.view.zoomChanged.connect(lambda *_: QTimer.singleShot(0, self.recenter_bar))
+        self.view.horizontalScrollBar().valueChanged.connect(lambda *_: self.recenter_bar())
         self.toast_label = QLabel(self.view)
         self.toast_label.setStyleSheet("background: rgba(31,41,51,0.92); color: white; padding: 8px 14px; border-radius: 10px;")
         self.toast_label.hide()
@@ -403,6 +412,21 @@ class Editor(QWidget):
         frag = c.selection()
         if not frag.toPlainText().strip() and lift["kind"] == "text":
             return False
+        if lift["kind"] == "text":
+            # sai do texto tudo o que foi selecionado, mas o bloco que anda não leva as linhas vazias
+            # de antes e de depois (Selecionar tudo pega as linhas do clicar e digitar)
+            t = QTextCursor(c)
+            a, b = t.selectionStart(), t.selectionEnd()
+            import wrap
+            while a < b and (doc.characterAt(a) in wrap.BLANK or wrap.in_wrap_frame(_at(doc, a))):
+                a += 1
+            while b > a and doc.characterAt(b - 1) in wrap.BLANK:
+                b -= 1
+            t.setPosition(a)
+            t.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
+            frag = wrap.clean_fragment(c.selection(), trim=True)
+            lift["frag"] = frag
+        first = t.selectionStart() if lift["kind"] == "text" else c.selectionStart()   # onde a prévia começa
         ghost = QGraphicsTextItem()
         ghost.document().setDefaultFont(doc.defaultFont())
         ghost.document().setDocumentMargin(2)
@@ -413,14 +437,16 @@ class Editor(QWidget):
             ghost.setTextWidth(min(full, ghost.document().idealWidth() + 6))
         ghost.setOpacity(0.72)
         ghost.setZValue(1e6)
-        start_rect = doc.documentLayout().blockBoundingRect(doc.findBlock(c.selectionStart()))
-        line = doc.findBlock(c.selectionStart()).layout()
-        x0 = start_rect.left()
+        start_block = doc.findBlock(first)
+        start_rect = doc.documentLayout().blockBoundingRect(start_block)
+        line = start_block.layout()
+        x0, y0 = start_rect.left(), start_rect.top()
         if lift["kind"] == "text" and line is not None and line.lineCount():
-            ln = line.lineForTextPosition(c.selectionStart() - doc.findBlock(c.selectionStart()).position())
+            ln = line.lineForTextPosition(first - start_block.position())
             if ln.isValid():
-                x0 += ln.cursorToX(c.selectionStart() - doc.findBlock(c.selectionStart()).position())[0]
-        top_left = src.mapToScene(QPointF(x0, start_rect.top()))
+                x0 += ln.cursorToX(first - start_block.position())[0]
+                y0 += ln.y()
+        top_left = src.mapToScene(QPointF(x0, y0))
         ghost.setPos(top_left)
         sc.addItem(ghost)
         lift.update({"ghost": ghost, "grab": lift["scene"] - top_left, "range": c, "src": src})
@@ -451,24 +477,33 @@ class Editor(QWidget):
         h = ghost.boundingRect().height() + 2 * pad
         html = ghost.document().toHtml()
         plain = ghost.document().toPlainText()
+        text_at = ghost.pos() + QPointF(3, 5)           # onde começa o texto da prévia
         sc.removeItem(ghost)
         label = "Mover tabela" if table else "Mover texto"
-        start = self.history.begin_group()
         rng = lift["range"]
-        rng.beginEditBlock()
-        rng.removeSelectedText()
-        # sem espaço duplo onde o trecho saiu
-        d = rng.document()
-        p = rng.position()
-        if 0 < p < d.characterCount() - 1 and d.characterAt(p - 1) == " " and d.characterAt(p) in " .,;:!?":
-            rng.deleteChar() if d.characterAt(p) == " " else rng.deletePreviousChar()
-        rng.endEditBlock()
+        if not table and src is sc.story and self.block_at(scene_pos) is None:
+            # soltou na folha (não em cima de um objeto): o trecho volta para o texto da nota, na
+            # mesma camada dos objetos, e contorna o que houver ali
+            frag = lift.get("frag") or rng.selection()
+            start = self.history.begin_group()
+            self._remove_lifted_range(rng)
+            if self._insert_into_story(frag, text_at):
+                self.history.end_group(start, label)
+                self.content_changed()
+                return
+            self.history.end_group(start, label)        # fora da folha: vira caixa por cima
+            start = self.history.index - 1
+        else:
+            start = self.history.begin_group()
+            self._remove_lifted_range(rng)
         page = sc.page_at_y(drop.y() + 4)
         state = {"id": model.new_id(), "kind": "table" if table else "text", "pageID": sc.page_id_at(page),
                  "frame": {"x": round(drop.x(), 2), "y": round(drop.y() - page * sc.page_h, 2), "width": round(w, 2),
                            "height": round(h, 2)},
                  "z": sc.next_z(), "html": html, "text": plain, "wrap": False,
                  "fontSize": src.document().defaultFont().pointSizeF() or sc.default_size}
+        if not table and src is sc.story:
+            state["lifted"] = True          # solto de novo na folha, volta para o texto da nota
         if table:
             state.update({"rows": lift["rows"], "columns": lift["columns"], "header": True})
         self.stop_all_editing()
@@ -477,6 +512,83 @@ class Editor(QWidget):
         self.history.end_group(start, label)
         sc.clearSelection()
         item.setSelected(True)
+        self.content_changed()
+
+    @staticmethod
+    def _remove_lifted_range(rng) -> None:
+        rng.beginEditBlock()
+        rng.removeSelectedText()
+        # sem espaço duplo onde o trecho saiu
+        d = rng.document()
+        p = rng.position()
+        if 0 < p < d.characterCount() - 1 and d.characterAt(p - 1) == " " and d.characterAt(p) in " .,;:!?":
+            rng.deleteChar() if d.characterAt(p) == " " else rng.deletePreviousChar()
+        rng.endEditBlock()
+
+    def _insert_into_story(self, frag, scene_pt: QPointF) -> bool:
+        """Põe o trecho no texto da nota no ponto ``scene_pt``, como se a pessoa tivesse clicado ali
+        e colado: dentro do texto entra entre as palavras; abaixo dele ou numa linha vazia, começa
+        exatamente no ponto (clicar e digitar), contornando os objetos. Fica selecionado."""
+        import wrap
+        sc = self.scene
+        story = sc.story
+        if not self.page_click(scene_pt):
+            return False
+        doc = story.document()
+        box = {}
+
+        def put(c):
+            wrap.leave_frame(c)
+            text = frag.toPlainText()
+            before = doc.characterAt(c.position() - 1) if c.position() > 0 else "\u2029"
+            after = doc.characterAt(c.position())
+            if not c.atBlockStart() and not before.isspace() and text[:1] not in (" ", ""):
+                c.insertText(" ")
+            box["start"] = c.position()
+            c.insertFragment(frag)
+            box["end"] = c.position()
+            if after.isalnum() and text[-1:] not in (" ", ""):
+                c.insertText(" ")
+
+        with self.keep_scroll():
+            if story.pending is not None:
+                story.apply_pending(put)
+            else:
+                c = story.textCursor()
+                c.beginEditBlock()
+                put(c)
+                c.endEditBlock()
+            c = story.textCursor()
+            c.setPosition(box["start"])
+            c.setPosition(box["end"], QTextCursor.MoveMode.KeepAnchor)
+            story.setTextCursor(c)
+        self.update_wrap(force=True)
+        return True
+
+    def return_lifted(self, item, mouse: QPointF) -> None:
+        """Uma caixa que saiu do texto da nota (arrastando um trecho) foi solta de novo na folha,
+        fora de qualquer objeto: o texto volta para o texto da nota. Em cima de um objeto, fica
+        como caixa por cima dele."""
+        import wrap
+        from PySide6.QtGui import QTextDocumentFragment
+        sc = self.scene
+        for it in sc.items(mouse):
+            owner = it.owner if isinstance(it, EditableText) else it
+            if owner is item or owner is getattr(item, "text", None):
+                continue
+            if isinstance(owner, items_mod.BlockItem) and not isinstance(owner, items_mod.LineItem):
+                return
+        prev = self.history.index - 1 if self.history.undo_label() == "Mover" else self.history.index
+        text_at = item.mapToScene(QPointF(item.padding + 3, item.padding + 5))
+        frag = wrap.clean_fragment(QTextDocumentFragment(item.text.document()))
+        bid = item.data_state["id"]
+        self.history.break_group()
+        with sc.change("Mover texto"):
+            sc.remove_block(bid)
+        if not self._insert_into_story(frag, text_at):
+            self.undo()
+            return
+        self.history.end_group(max(0, prev), "Mover texto")
         self.content_changed()
 
     def update_wrap(self, force: bool = False) -> None:
@@ -506,12 +618,16 @@ class Editor(QWidget):
                     wrap.apply(doc, want)
                     doc.setUndoRedoEnabled(True)
                 else:
+                    before = doc.availableUndoSteps()
                     wrap.apply(doc, want)
+                    if doc.availableUndoSteps() != before:
+                        self.history.attach_wrap(story)
                 # o Qt guarda as linhas já diagramadas dos parágrafos depois do contorno; sem isto,
                 # o texto continuaria desviando de um objeto que saiu dali
                 doc.markContentsDirty(0, doc.characterCount())
-                if not wrap.in_wrap_frame(keep):
-                    story.setTextCursor(keep)
+                # um quadro novo antes do parágrafo do cursor engole o cursor: ele volta para o texto
+                wrap.leave_frame(keep)
+                story.setTextCursor(keep)
         finally:
             self.history.silent = False
             doc.contentsChanged.connect(self.wrap_timer.start)
@@ -727,6 +843,27 @@ class Editor(QWidget):
 
     def view_resized(self) -> None:
         self.position_floating()
+        self.recenter_bar()
+
+    def bar_center(self):
+        """x do meio da página, nas coordenadas da barra de cima (a barra centraliza as funções ali).
+        Com a página maior que a janela (zoom), o meio do que se vê."""
+        from PySide6.QtCore import QPoint
+        sc, vp = self.scene, self.view.viewport()
+        if vp.width() <= 0:
+            return None
+        if sc is not None:
+            x = self.view.mapFromScene(QPointF(sc.page_w / 2, 0)).x()
+            x = min(max(x, 0), vp.width())
+        else:
+            x = vp.width() // 2
+        return self.bar.mapFromGlobal(vp.mapToGlobal(QPoint(int(x), 0))).x()
+
+    def recenter_bar(self) -> None:
+        flow = getattr(self.bar, "flow", None)
+        if flow is not None:
+            flow.invalidate()
+            self.bar.updateGeometry()
 
     def position_floating(self) -> None:
         vp = self.view.viewport()
@@ -1543,6 +1680,27 @@ class Editor(QWidget):
                 b.setRotation((b.rotation() + degrees) % 360)
             self.scene.refresh_connectors()
 
+    def ask_angle(self, item) -> None:
+        """Graus exatos: objetos giram em volta do meio (0° = reto); linhas e setas ficam com essa
+        inclinação (0° deitada, 90° em pé)."""
+        is_line = isinstance(item, items_mod.LineItem)
+        now = items_mod.line_angle(item.p1, item.p2) if is_line else item.rotation()
+        now = round(now, 1) % 360
+        hint = "0° = deitada, 90° = em pé, 45° = subindo para a direita" if is_line else "0° = reto; gira no sentido do relógio"
+        value, ok = QInputDialog.getDouble(self, "Inclinação", f"Graus ({hint}):", now, -360.0, 360.0, 1)
+        if not ok:
+            return
+        targets = [item] + [b for b in self.selected_blocks() if b is not item and
+                            (isinstance(b, items_mod.LineItem) if is_line else b.rotatable)]
+        with self.scene.change("Inclinação"):
+            for b in targets:
+                if isinstance(b, items_mod.LineItem):
+                    b.set_angle(value % 180)
+                else:
+                    b.setRotation(value % 360)
+            self.scene.refresh_connectors()
+        self.content_changed()
+
     def set_block_field(self, items, label: str, **fields) -> None:
         with self.scene.change(label):
             for it in items:
@@ -1654,6 +1812,9 @@ class Editor(QWidget):
             a.triggered.connect(lambda: self.set_block_field(blocks, "Contorno do texto", wrap=not wraps))
         if item.rotatable:
             m.addAction(icons.icon("rotate"), "Girar 90°").triggered.connect(lambda: self.rotate_selection(90))
+        if item.rotatable or isinstance(item, items_mod.LineItem):
+            now = items_mod.line_angle(item.p1, item.p2) if isinstance(item, items_mod.LineItem) else item.rotation()
+            m.addAction(f"Inclinação ({round(now) % 360}°)…").triggered.connect(lambda: self.ask_angle(item))
         m.addSeparator()
         m.addAction("Recortar").triggered.connect(lambda: self.copy_selection(cut=True))
         m.addAction(icons.icon("copy"), "Copiar").triggered.connect(lambda: self.copy_selection())
@@ -1841,29 +2002,64 @@ class Editor(QWidget):
 
     def _text_action(self, item, action: str) -> None:
         c = item.textCursor()
-        cb = QGuiApplication.clipboard()
         if action in ("cut", "copy") and c.hasSelection():
-            frag = c.selection()
-            md = QMimeData()
-            md.setHtml(frag.toHtml())
-            md.setText(frag.toPlainText())
-            cb.setMimeData(md)
-            if action == "cut":
-                c.removeSelectedText()
-        elif action == "paste":
-            md = cb.mimeData()
-            if md.hasHtml():
-                c.insertHtml(md.html())
-            elif md.hasText():
-                c.insertText(md.text())
-            elif md.hasImage():
+            self.copy_text(item, cut=action == "cut")
+            return
+        if action == "paste":
+            md = QGuiApplication.clipboard().mimeData()
+            if md.hasImage() and not md.hasText() and not md.hasHtml():
                 self.insert_qimage(md.imageData())
-        elif action == "paste_plain":
-            c.insertText(cb.text())
-        elif action == "all":
+                return
+            self.paste_text(item)
+            return
+        if action == "paste_plain":
+            self.paste_text(item, plain=True)
+            return
+        if action == "all":
             c.select(QTextCursor.SelectionType.Document)
         item.setTextCursor(c)
         self.history.break_group()
+
+    def copy_text(self, item, cut: bool = False) -> None:
+        """Copia só o texto: os quadros invisíveis que fazem o texto contornar objetos ficam (antes
+        iam junto e, colados, viravam um espaço vazio que nunca saía)."""
+        import wrap
+        c = item.textCursor()
+        frag = wrap.clean_fragment(c.selection())
+        md = QMimeData()
+        md.setHtml(frag.toHtml())
+        md.setText(frag.toPlainText())
+        QGuiApplication.clipboard().setMimeData(md)
+        if cut:
+            self.history.break_group()
+            c.removeSelectedText()
+            item.setTextCursor(c)
+            self.history.break_group()
+            self.content_changed()
+
+    def paste_text(self, item, plain: bool = False) -> None:
+        """Cola texto. Quadros flutuantes de onde ele veio (outro programa ou uma nota antiga) não
+        entram; o texto se ajusta aos objetos da página onde foi colado."""
+        import wrap
+        from PySide6.QtGui import QTextDocument, QTextDocumentFragment
+        md = QGuiApplication.clipboard().mimeData()
+        c = item.textCursor()
+        if wrap.in_wrap_frame(c):
+            wrap.leave_frame(c)
+        self.history.break_group()
+        if not plain and md.hasHtml():
+            work = QTextDocument()
+            work.setHtml(md.html())
+            wrap.strip(work)
+            wrap.clean_floats(work)
+            c.insertFragment(QTextDocumentFragment(work))
+        elif md.hasText():
+            c.insertText(md.text())
+        item.setTextCursor(c)
+        owner = getattr(item, "owner", None)
+        if isinstance(owner, items_mod.StickyItem):
+            QTimer.singleShot(0, lambda o=owner: self.fit_sticky(o))
+        self.content_changed()
 
     def _table_menu(self, m: QMenu, text_item, block) -> None:
         sub = m.addMenu(icons.icon("table"), "Tabela")
@@ -2192,6 +2388,7 @@ class Editor(QWidget):
         self.last_highlight = color
         self.settings.setValue("lastHighlight", color)
         self.bar.show_colors()
+        self.tools.show_highlight(color)
         targets = self.target_texts()
         if targets and targets[0].textCursor().hasSelection():
             self.fmt("highlight", color)
@@ -2297,16 +2494,18 @@ class Editor(QWidget):
                 table.appendRows(1)
             item.setTextCursor(table.cellAt(r, col).firstCursorPosition())
             return True
+        if event.matches(QKeySequence.StandardKey.Copy) or event.matches(QKeySequence.StandardKey.Cut):
+            if c.hasSelection():
+                self.copy_text(item, cut=event.matches(QKeySequence.StandardKey.Cut))
+                return True
+            return False
         if event.matches(QKeySequence.StandardKey.Paste):
             md = QGuiApplication.clipboard().mimeData()
             if md.hasFormat(OBJ_MIME) or (md.hasImage() and not md.hasText()):
                 self.paste_objects()
                 return True
-            self.history.break_group()
-            owner = getattr(item, "owner", None)
-            if isinstance(owner, items_mod.StickyItem):
-                QTimer.singleShot(0, lambda o=owner: self.fit_sticky(o))
-            return False
+            self.paste_text(item)
+            return True
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and c.currentList() is not None and not c.block().text():
             textfmt.remove_list(item)
             return True

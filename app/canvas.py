@@ -103,10 +103,14 @@ class StoryItem(EditableText):
         ed = self.canvas.editor
         if ed is not None:
             ed.update_wrap(force=True)
+        import wrap
+        # o quadro do contorno entra antes deste parágrafo, exatamente onde o cursor está: sem isto
+        # o cursor ficava dentro do quadro e a primeira letra digitada caía lá (primeira linha torta)
+        wrap.leave_frame(c)
         block = c.block()
         self.document().markContentsDirty(block.position(), block.length())   # diagrama de novo, já com o contorno
         layout.blockBoundingRect(block)
-        c.joinPreviousEditBlock()
+        c.beginEditBlock()          # (o histórico junta este passo às linhas e ao contorno: um desfazer só)
         # recuo só da primeira linha (a seta de cima da régua): as linhas seguintes voltam à margem
         # ou ao lado do objeto que estiver ali, como no Word
         block = c.block()
@@ -523,6 +527,8 @@ class CanvasScene(QGraphicsScene):
         story = self.doc.get("story") or {}
         if story.get("html"):
             doc.setHtml(story["html"])
+            import wrap
+            wrap.clean_floats(doc)          # quadros soltos que um colar antigo deixou no texto
         else:
             doc.setPlainText(story.get("text") or "")
         self.apply_page_format()

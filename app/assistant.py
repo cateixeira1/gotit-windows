@@ -432,7 +432,7 @@ class AssistantPanel(QFrame):
         ic.setPixmap(icons.pixmap("sparkle", theme.TEAL, 22))
         t = QLabel("Assistente")
         t.setFont(theme.ui_font(13, True))
-        self.where = QLabel("Gemma 4 E2B · neste computador")
+        self.where = QLabel("Gemma 4 E2B, da Google · neste computador")
         self.where.setStyleSheet(f"color: {theme.MUTED};")
         close = QToolButton()
         close.setIcon(icons.icon("close", theme.MUTED))
@@ -529,7 +529,7 @@ class AssistantPanel(QFrame):
             self.model_box.setStyleSheet(f"#modelbox {{ background: white; border: 1px solid {theme.LINE}; border-radius: 12px; }}")
             v = QVBoxLayout(self.model_box)
             msg = QLabel("O assistente roda inteiro neste computador, sem internet e sem enviar as suas notas. "
-                         "Para isso, baixe uma vez o modelo Gemma 4 E2B, do Google (licença Apache 2.0).")
+                         "Para isso, baixe uma vez o modelo Gemma 4 E2B, da Google (licença Apache 2.0).")
             msg.setWordWrap(True)
             v.addWidget(msg)
             row = models.ModelRow(self.window, models.ASSISTANT)

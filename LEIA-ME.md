@@ -11,6 +11,17 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.1.6
+- **Copiar e colar perto de um objeto**: a cópia não leva mais o quadro invisível do contorno (colado, ele virava um espaço vazio que nunca saía). Notas com esses quadros antigos são limpas ao abrir.
+- **Primeira linha torta ao lado de um objeto**: a primeira letra digitada caía dentro do quadro do contorno; agora fica no parágrafo.
+- **Arrastar um trecho**: solto numa área livre da folha, volta para o texto da nota (na mesma camada dos objetos, contornando-os); solto em cima de um objeto, fica por cima dele. Uma caixa que saiu do texto, arrastada de volta para a folha, volta para o texto. Sem linhas vazias nem pedaços deixados para trás.
+- **Desfazer** volta exatamente uma ação também quando o texto contorna objetos.
+- **Marca-texto**: as cores do painel da direita ("Destacar") também escolhem a cor do botão direito do mouse e ficam marcadas.
+- **Barra de cima** centralizada sobre a página (com o menu da esquerda escondido ou não).
+- **Graus de inclinação**: ao girar um objeto ou puxar a ponta de uma linha aparecem os graus; linhas grudam em 0°, 45°, 90°…; menu do objeto › Inclinação… para digitar os graus exatos.
+- **Tracejado e pontilhado** com todos os traços do mesmo tamanho, terminando com um traço inteiro.
+- **Ajustes**: Gemma 4 E2B e EmbeddingGemma 2, da Google.
+
 ### Novidades da 0.1.5
 - **O texto contorna os objetos** (como no Word): ao lado de uma imagem, post-it ou forma as linhas começam depois dele; abaixo, voltam à margem. Cada objeto pode ficar "por cima do texto" (menu do objeto › O texto da nota contorna).
 - **Clicar e digitar** usa o recuo só da primeira linha: a seta de baixo da régua fica na margem.

@@ -17,7 +17,7 @@ objeto pode mudar isso no menu dele ("Texto contorna" / "Sobre o texto")."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QTextBlockFormat, QTextCursor, QTextFormat, QTextFrameFormat
+from PySide6.QtGui import QTextBlockFormat, QTextCursor, QTextFormat, QTextFrameFormat, QTextTable
 
 WRAP_PROP = QTextFormat.Property.UserProperty + 41      # quadro de contorno
 SPACER_PROP = QTextFormat.Property.UserProperty + 42    # parágrafo vazio de altura zero antes dele
@@ -40,8 +40,28 @@ def in_wrap_frame(cursor) -> bool:
 
 
 # ------------------------------------------------------------------ tirar e pôr os quadros
+def leave_frame(cursor) -> bool:
+    """Tira o cursor de dentro de um quadro de contorno (ele não é texto): vai para o começo do
+    parágrafo que vem depois do quadro, que é onde o texto continua. Devolve True se mexeu."""
+    if not in_wrap_frame(cursor):
+        return False
+    cursor.setPosition(cursor.currentFrame().lastPosition() + 1)
+    return True
+
+
+def _inner(doc, fr):
+    """O que houver escrito dentro do quadro (não devia haver nada; versões até a 0.1.5 deixavam
+    a primeira letra digitada cair ali)."""
+    c = QTextCursor(doc)
+    c.setPosition(fr.firstPosition())
+    c.setPosition(fr.lastPosition(), QTextCursor.MoveMode.KeepAnchor)
+    text = c.selectedText().replace("\u2029", "").strip()
+    return c.selection() if text else None
+
+
 def _strip_one(doc, fr) -> None:
     first, last = fr.firstPosition(), fr.lastPosition()
+    inner = _inner(doc, fr)
     after = QTextCursor(doc)
     after.setPosition(min(last + 2, doc.characterCount() - 1))
     b_fmt, b_cf = after.blockFormat(), after.charFormat()
@@ -54,6 +74,83 @@ def _strip_one(doc, fr) -> None:
         c.setBlockFormat(b_fmt)            # o parágrafo vazio e o seguinte viraram um só
     else:
         c.insertBlock(b_fmt, b_cf)         # devolve a quebra de parágrafo que o quadro ocupava
+    if inner is not None:
+        keep = c.position()
+        c.insertText(inner.toPlainText().replace("\n", " ").strip())   # a letra volta para o parágrafo
+        c.setPosition(keep)
+
+
+def _unwrap_frame(doc, fr) -> None:
+    """Desfaz um quadro qualquer, deixando o texto dele no lugar como parágrafos normais."""
+    c = QTextCursor(doc)
+    c.setPosition(fr.firstPosition())
+    c.setPosition(fr.lastPosition(), QTextCursor.MoveMode.KeepAnchor)
+    inner = c.selection()
+    has_text = bool(c.selectedText().replace("\u2029", "").strip())
+    after = QTextCursor(doc)
+    after.setPosition(min(fr.lastPosition() + 2, doc.characterCount() - 1))
+    b_fmt, b_cf = after.blockFormat(), after.charFormat()
+    c.setPosition(fr.firstPosition() - 1)
+    c.setPosition(fr.lastPosition() + 1, QTextCursor.MoveMode.KeepAnchor)
+    c.removeSelectedText()
+    c.insertBlock(b_fmt, b_cf)
+    if has_text:
+        c.movePosition(QTextCursor.MoveOperation.PreviousCharacter)
+        c.insertFragment(inner)
+
+
+def loose_floats(doc) -> list:
+    """Quadros flutuantes que não são contornos do app: vêm de texto copiado de perto de um
+    objeto (até a 0.1.5 a cópia levava o quadro junto) ou de outro programa. Nenhum serve para
+    nada no Got It! e todos empurram o texto para o lado como um objeto invisível."""
+    out = []
+
+    def walk(frame):
+        for f in frame.childFrames():
+            if isinstance(f, QTextTable):
+                continue
+            if not is_wrap_frame(f) and f.frameFormat().position() != QTextFrameFormat.Position.InFlow:
+                out.append(f)
+            walk(f)
+    walk(doc.rootFrame())
+    return out
+
+
+def clean_floats(doc) -> int:
+    """Desfaz os quadros flutuantes soltos (ver ``loose_floats``), sem perder o texto deles."""
+    n = 0
+    while True:
+        found = loose_floats(doc)
+        if not found:
+            return n
+        _unwrap_frame(doc, max(found, key=lambda f: f.firstPosition()))
+        n += 1
+
+
+BLANK = ("\u2029", "\u2028", " ", "\t", "\ufdd0", "\ufdd1")
+
+
+def clean_fragment(frag, trim: bool = False):
+    """Trecho copiado sem contornos nem quadros flutuantes: é só texto (e tabelas). Com ``trim``,
+    sem as linhas vazias do começo e do fim."""
+    from PySide6.QtGui import QTextDocument, QTextDocumentFragment
+    work = QTextDocument()
+    QTextCursor(work).insertFragment(frag)
+    if not trim and not wrap_frames(work) and not loose_floats(work):
+        return frag
+    strip(work)
+    clean_floats(work)
+    if trim:
+        a, b = 0, work.characterCount() - 1
+        while a < b and work.characterAt(a) in BLANK:
+            a += 1
+        while b > a and work.characterAt(b - 1) in BLANK:
+            b -= 1
+        c = QTextCursor(work)
+        c.setPosition(a)
+        c.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
+        return c.selection()
+    return QTextDocumentFragment(work)
 
 
 def strip(doc) -> int:
@@ -252,11 +349,11 @@ def apply(doc, want: list[tuple]) -> bool:
     """Deixa no texto exatamente os quadros ``want``. Junta ao último passo de desfazer."""
     if current(doc) == want:
         return False
+    # um passo próprio no desfazer do Qt (o histórico do app o põe junto da ação que o causou).
+    # Juntar ao passo anterior (joinPreviousEditBlock) deixava esse passo aberto depois de tirar um
+    # quadro, e o Qt emendava nele as edições seguintes: um desfazer voltava várias ações
     c = QTextCursor(doc)
-    if doc.availableUndoSteps():
-        c.joinPreviousEditBlock()
-    else:
-        c.beginEditBlock()
+    c.beginEditBlock()
     strip(doc)
     offset = 0
     for pos, side, w, h in want:

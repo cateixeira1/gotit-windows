@@ -20,14 +20,17 @@ class TextEntry:
     first: float = field(default_factory=time.monotonic)
     last: float = field(default_factory=time.monotonic)
     label: str = "Digitação"
-    steps: int = -1
+    steps: int = -1             # tamanho da pilha de desfazer do Qt depois desta entrada
     where: object = None        # onde a pessoa estava digitando (na cena): o desfazer mostra ali
+    base: int = -1              # tamanho da pilha antes dela (desfazer volta exatamente até aqui)
 
 
 @dataclass
 class DeltaEntry:
     label: str
     diff: dict
+    wraps: int = 0              # passos de contorno do texto causados por esta ação (ver attach_wrap)
+    wrap_item: object = None
 
 
 @dataclass
@@ -36,6 +39,8 @@ class CompoundEntry:
     sai do texto e vira um objeto)."""
     label: str
     entries: list
+    wraps: int = 0
+    wrap_item: object = None
 
 
 class History(QObject):
@@ -47,10 +52,12 @@ class History(QObject):
         self.entries: list = []
         self.index = 0
         self.applying = False
+        self._seen: dict = {}       # id do texto -> tamanho da pilha do Qt na última vez que olhamos
 
     def clear(self) -> None:
         self.entries.clear()
         self.index = 0
+        self._seen.clear()
         self.changed.emit()
 
     def _truncate(self) -> None:
@@ -69,6 +76,8 @@ class History(QObject):
             return
         now = time.monotonic()
         steps = item.document().availableUndoSteps()
+        before = self._seen.get(id(item))
+        self._seen[id(item)] = steps
         top = self.entries[self.index - 1] if self.index else None
         # edição juntada à anterior (joinPreviousEditBlock): o Qt avisa de novo, mas continua sendo
         # um passo só no texto; não conta outro (senão o desfazer voltaria passos a mais)
@@ -83,7 +92,8 @@ class History(QObject):
             top.steps = steps
             top.where = where or top.where
         else:
-            self.entries.append(TextEntry(item, steps=steps, where=where))
+            base = before if before is not None and before < steps else steps - 1
+            self.entries.append(TextEntry(item, steps=steps, where=where, base=base))
             self.index += 1
         self._trim()
         self.changed.emit()
@@ -96,6 +106,23 @@ class History(QObject):
             return item.mapRectToScene(r)
         except (RuntimeError, AttributeError):
             return None
+
+    def attach_wrap(self, item) -> None:
+        """O texto da nota acabou de contornar os objetos de outro jeito (um passo no desfazer do Qt,
+        feito sem avisar o histórico). O passo fica com a ação de cima: desfazê-la tira também o
+        contorno que ela causou, e as contas do desfazer do texto continuam certas."""
+        self._seen[id(item)] = item.document().availableUndoSteps()
+        if not self.index:
+            return
+        top = self.entries[self.index - 1]
+        if isinstance(top, TextEntry) and top.item is item:
+            top.count += 1
+            top.steps = item.document().availableUndoSteps()
+        elif isinstance(top, TextEntry):
+            return
+        else:
+            top.wraps += 1
+            top.wrap_item = item
 
     def break_group(self) -> None:
         """Colar, mudar de posição ou formatar separam a digitação seguinte."""
@@ -118,7 +145,7 @@ class History(QObject):
         return self.index
 
     def end_group(self, start: int, label: str) -> None:
-        if self.index - start <= 1:
+        if self.index - start < 1:
             return
         parts = self.entries[start:self.index]
         del self.entries[start:self.index]
@@ -165,6 +192,26 @@ class History(QObject):
         self.editor.content_changed()
 
     def _apply(self, entry, undo: bool) -> None:
+        wraps = getattr(entry, "wraps", 0)
+        if wraps and undo:
+            self._wrap_steps(entry, undo=True)
+        self._apply_inner(entry, undo)
+        if wraps and not undo:
+            self._wrap_steps(entry, undo=False)
+
+    def _wrap_steps(self, entry, undo: bool) -> None:
+        try:
+            doc = entry.wrap_item.document()
+        except (RuntimeError, AttributeError):
+            return
+        for _ in range(entry.wraps):
+            if undo and doc.isUndoAvailable():
+                doc.undo()
+            elif not undo and doc.isRedoAvailable():
+                doc.redo()
+        self._seen[id(entry.wrap_item)] = doc.availableUndoSteps()
+
+    def _apply_inner(self, entry, undo: bool) -> None:
         if isinstance(entry, CompoundEntry):
             for e in (reversed(entry.entries) if undo else entry.entries):
                 self._apply(e, undo)
@@ -180,10 +227,24 @@ class History(QObject):
         except RuntimeError:
             return
         cursor = QTextCursor(doc)
-        for _ in range(entry.count):
-            if undo and doc.isUndoAvailable():
-                doc.undo(cursor)
-            elif not undo and doc.isRedoAvailable():
-                doc.redo(cursor)
+        if entry.base >= 0:
+            # pela posição na pilha do Qt (contar avisos não serve: um passo juntado a outro avisa de
+            # novo, e o desfazer voltava passos a mais)
+            guard = 0
+            if undo:
+                while doc.isUndoAvailable() and doc.availableUndoSteps() > entry.base and guard < 10000:
+                    doc.undo(cursor)
+                    guard += 1
+            else:
+                while doc.isRedoAvailable() and doc.availableUndoSteps() < entry.steps and guard < 10000:
+                    doc.redo(cursor)
+                    guard += 1
+        else:
+            for _ in range(entry.count):
+                if undo and doc.isUndoAvailable():
+                    doc.undo(cursor)
+                elif not undo and doc.isRedoAvailable():
+                    doc.redo(cursor)
+        self._seen[id(item)] = doc.availableUndoSteps()
         # a tela fica onde a pessoa estava mexendo (e não salta para onde o cursor voltou)
         self.editor.focus_text(item, cursor, show=entry.where)

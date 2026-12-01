@@ -99,7 +99,7 @@ class SettingsDialog(QDialog):
         about = QLabel(f"<b>{core.APP_NAME}</b> para Windows, versão {core.APP_VERSION}<br>"
                        "Color Software · colorsoftware.com.br<br><br>"
                        "Fontes de escrita à mão: Caveat, Patrick Hand, Kalam e Indie Flower (SIL Open Font License). "
-                       "Qt for Python (LGPL), PDFium (BSD), LiteRT-LM (Apache 2.0), Gemma 4 e EmbeddingGemma (Apache 2.0), "
+                       "Qt for Python (LGPL), PDFium (BSD), LiteRT-LM (Apache 2.0), Gemma 4 E2B e EmbeddingGemma 2, da Google (Apache 2.0), "
                        "faster-whisper e Whisper (MIT).")
         about.setWordWrap(True)
         about.setTextFormat(Qt.TextFormat.RichText)
