@@ -1,21 +1,32 @@
 name: Windows - testar e gerar o instalador
 
+# Segurança da montagem (0.2.0, pontos G04 e G09):
+# - o trabalho que monta e testa só lê o repositório (contents: read); a escrita fica no trabalho "publicar",
+#   que não roda código do repositório, só baixa os resultados e publica;
+# - só a branch main troca o instalador da página de versões ("última versão"). Nas branches de trabalho,
+#   o instalador fica nos artefatos da execução (Actions > a execução > Artifacts), que pedem login no GitHub.
+
 on:
   push:
     branches: [main, "claude/**"]
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: windows-build
+  group: windows-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 75
+    outputs:
+      build: ${{ steps.build.outcome }}
+      test: ${{ steps.test.outcome }}
+      frozen: ${{ steps.frozen.outcome }}
+      shots: ${{ steps.shots.outcome }}
     env:
       OUT: ${{ github.workspace }}\ci-output
       PYTHONIOENCODING: utf-8
@@ -43,12 +54,50 @@ jobs:
         shell: powershell
         run: |
           $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
-          & uv pip install --python .venv\Scripts\python.exe pytest pytest-timeout | Out-Null
+          & uv pip install --python .venv\Scripts\python.exe "pytest==9.2.0" "pytest-timeout==2.4.0" | Out-Null
           $ErrorActionPreference = "Continue"
           & .venv\Scripts\python.exe -m pytest -v -p no:cacheprovider --timeout=300 tests *>&1 | Tee-Object -FilePath "$env:OUT\logs\tests.log"
           exit $LASTEXITCODE
 
+      - name: Proteções do aplicativo montado (GotIt.exe)
+        # A versão montada aplica proteções que o Python solto dos testes não aplica (hardening.py): ignora
+        # GOTIT_DATA e opções do Qt como -platformpluginpath, apaga as variáveis do Qt que apontam DLLs e abre
+        # as bibliotecas nativas com a busca de DLLs sem o PATH. Uma pasta de plug-ins falsa faria o Qt
+        # falhar ao abrir; o relatório só sai se nada disso foi aceito.
+        id: frozen
+        if: always() && steps.build.outcome == 'success'
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $evil = Join-Path $env:RUNNER_TEMP "plugins-falsos"
+          New-Item -ItemType Directory -Force "$evil\platforms" | Out-Null
+          Set-Content -Path "$evil\platforms\qwindows.dll" -Value "não é uma DLL"
+          $report = Join-Path $env:TEMP "gotit_frozen_check.json"
+          Remove-Item $report -ErrorAction SilentlyContinue
+          $env:GOTIT_DATA = Join-Path $env:RUNNER_TEMP "dados-de-outra-pessoa"
+          $env:QT_QPA_PLATFORM_PLUGIN_PATH = $evil
+          $p = Start-Process -FilePath "dist\GotIt\GotIt.exe" -ArgumentList "-platformpluginpath", "`"$evil`"", "--self-test", "`"$report`"" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill() }
+          Remove-Item Env:GOTIT_DATA, Env:QT_QPA_PLATFORM_PLUGIN_PATH
+          if (-not (Test-Path $report)) { Write-Output "::error::O GotIt.exe não gerou o relatório."; exit 1 }
+          Get-Content $report | Tee-Object -FilePath "$env:OUT\logs\frozen-check.json"
+          $r = Get-Content $report -Raw | ConvertFrom-Json
+          $fail = @()
+          if (-not $r.ok) { $fail += "self-test não passou" }
+          if ($r.checks.data_dir -like "*dados-de-outra-pessoa*") { $fail += "GOTIT_DATA foi aceita" }
+          if ($r.checks.hardening.qt_vars_removed -notcontains "QT_QPA_PLATFORM_PLUGIN_PATH") { $fail += "variável do Qt não foi apagada" }
+          if ($r.checks.hardening.dll_search_restricted -ne $true) { $fail += "busca de DLLs não restrita" }
+          # relatório fora da pasta temporária: recusado
+          $outside = Join-Path $env:GITHUB_WORKSPACE "relatorio-fora.json"
+          $p = Start-Process -FilePath "dist\GotIt\GotIt.exe" -ArgumentList "--self-test", "`"$outside`"" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill() }
+          if (Test-Path $outside) { $fail += "self-test gravou fora da pasta temporária" }
+          if ($fail) { Write-Output "::error::$($fail -join '; ')"; exit 1 }
+          "Proteções do GotIt.exe: OK"
+
       - name: Capturas de tela (Windows, fonte Segoe UI)
+        # Pelo código-fonte: a versão montada ignora --demo, --screen e --shot (só servem para o CI).
         id: shots
         if: always() && steps.build.outcome == 'success'
         continue-on-error: true
@@ -57,43 +106,89 @@ jobs:
           $demo = Join-Path $env:RUNNER_TEMP "demo"
           $first = $true
           foreach ($s in @("home", "page2", "teia", "simple", "ruled", "diagram", "search", "all", "empty", "settings", "trash")) {
-            $argv = @("--demo", "`"$demo`"", "--screen", $s, "--shot", "`"$env:OUT\screenshots\$s.png`"")
-            if (-not $first) { $argv = @("--keep") + $argv }
+            $argv = @("app\main.py", "--demo", "`"$demo`"", "--screen", $s, "--shot", "`"$env:OUT\screenshots\$s.png`"")
+            if (-not $first) { $argv = @("app\main.py", "--keep") + $argv[1..($argv.Length - 1)] }
             $first = $false
-            $p = Start-Process -FilePath "dist\GotIt\GotIt.exe" -ArgumentList $argv -PassThru
+            $p = Start-Process -FilePath ".venv\Scripts\python.exe" -ArgumentList $argv -PassThru
             if (-not $p.WaitForExit(120000)) { $p.Kill(); "timeout: $s" }
           }
           Get-ChildItem "$env:OUT\screenshots"
           Get-ChildItem dist\GotIt_Setup_*.exe | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) } | Tee-Object -FilePath "$env:OUT\logs\size.txt"
 
-      - name: Publicar resultados (branch windows-output)
+      - name: Guardar os resultados (logs e capturas)
         if: always()
-        shell: powershell
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4   # v5.0.0
+        with:
+          name: ci-output
+          path: ci-output/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Guardar o instalador
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4   # v5.0.0
+        with:
+          name: instalador
+          path: dist/GotIt_Setup_*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    # Único trabalho com escrita no repositório. Não roda nada do código do repositório.
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Baixar os resultados
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0   # v5.0.0
+        with:
+          name: ci-output
+          path: ci-output
+
+      - name: Publicar resultados (branch windows-output)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD: ${{ needs.build.outputs.build }}
+          TEST: ${{ needs.build.outputs.test }}
+          FROZEN: ${{ needs.build.outputs.frozen }}
+          SHOTS: ${{ needs.build.outputs.shots }}
         run: |
-          "build=${{ steps.build.outcome }}" | Out-File -Append -Encoding utf8 "$env:OUT\STATUS.txt"
-          "test=${{ steps.test.outcome }}" | Out-File -Append -Encoding utf8 "$env:OUT\STATUS.txt"
-          "screenshots=${{ steps.shots.outcome }}" | Out-File -Append -Encoding utf8 "$env:OUT\STATUS.txt"
-          "done=$(Get-Date -Format o)" | Out-File -Append -Encoding utf8 "$env:OUT\STATUS.txt"
-          Set-Location $env:OUT
+          cd ci-output
+          {
+            echo "build=$BUILD"
+            echo "test=$TEST"
+            echo "frozen=$FROZEN"
+            echo "screenshots=$SHOTS"
+            echo "ref=$GITHUB_REF_NAME"
+            echo "done=$(date -Iseconds)"
+          } >> STATUS.txt
           git init -q -b windows-output
           git config user.name "ci"
           git config user.email "ci@users.noreply.github.com"
           git add -A
-          git commit -qm "CI $env:GITHUB_SHA"
-          git push -qf "https://x-access-token:$env:GITHUB_TOKEN@github.com/$env:GITHUB_REPOSITORY.git" windows-output
+          git commit -qm "CI $GITHUB_SHA"
+          git push -qf "https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY.git" windows-output
 
-      - name: Publicar o instalador na página de versões
-        if: steps.build.outcome == 'success' && steps.test.outcome == 'success'
-        shell: bash
+      - name: Baixar o instalador
+        if: github.ref == 'refs/heads/main' && needs.build.outputs.build == 'success' && needs.build.outputs.test == 'success' && needs.build.outputs.frozen == 'success'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0   # v5.0.0
+        with:
+          name: instalador
+          path: dist
+
+      - name: Publicar o instalador na página de versões (só a main)
+        if: github.ref == 'refs/heads/main' && needs.build.outputs.build == 'success' && needs.build.outputs.test == 'success' && needs.build.outputs.frozen == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           setup=$(ls dist/GotIt_Setup_*.exe | head -1)
-          gh release delete ultima-versao -y --cleanup-tag 2>/dev/null || true
-          gh release create ultima-versao "$setup" \
+          sha=$(sha256sum "$setup" | cut -d' ' -f1)
+          gh release delete ultima-versao -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
+          gh release create ultima-versao "$setup" -R "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Got It! para Windows (última versão)" \
-            --notes "Baixe o $(basename "$setup") e dê dois cliques para instalar. Gerado do commit ${GITHUB_SHA::7}." \
+            --notes "Baixe o $(basename "$setup") e dê dois cliques para instalar. Gerado do commit ${GITHUB_SHA::7}. SHA-256: $sha" \
             --latest

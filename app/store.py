@@ -64,6 +64,78 @@ def _row_id(doc_id: str, part: str) -> int:
     return h & 0x7FFFFFFFFFFFFFFF or 1
 
 
+class RestoreError(Exception):
+    """Cópia de segurança recusada (danificada, de outro formato ou fora dos limites)."""
+
+
+# Limites da restauração (G11): bem acima do que uma biblioteca real tem, abaixo do que trava o app.
+RESTORE_LIMITS = {
+    "db_bytes": 4 << 30,               # gotit.sqlite da cópia
+    "notes": 100_000,
+    "folders": 10_000,
+    "json_bytes": 64 << 20,            # uma nota
+    "asset_bytes": 16 << 30,           # uma mídia (vídeo longo)
+    "assets_total_bytes": 512 << 30,
+}
+ASSET_DIGEST = re.compile(r"^[0-9a-f]{64}$")
+ASSET_NAME = re.compile(r"^([0-9a-f]{64})(\.[A-Za-z0-9]{1,5})?$")
+ASSET_EXTENSIONS = {"", ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff", ".heic", ".heif", ".avif",
+                    ".pdf", ".mp4", ".mov", ".m4v", ".avi", ".wmv", ".mkv", ".webm",
+                    ".m4a", ".mp3", ".wav", ".aac", ".wma", ".ogg", ".flac", ".opus"}
+_ID = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$")
+_REPARSE_POINT = 0x400                 # FILE_ATTRIBUTE_REPARSE_POINT (atalhos de pasta, links)
+
+
+def _valid_id(value) -> bool:
+    return isinstance(value, str) and bool(_ID.match(value))
+
+
+def _not_link(path: Path) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    import stat as _stat
+    if _stat.S_ISLNK(st.st_mode):
+        return False
+    return not (getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def _plain_file(path: Path) -> bool:
+    return _not_link(path) and path.is_file()
+
+
+def _plain_dir(path: Path) -> bool:
+    return _not_link(path) and path.is_dir()
+
+
+def _restored_document(r, rejected: list) -> dict | None:
+    """Nota da cópia, conferida; None (e o motivo em ``rejected``) se não tiver o formato do Got It!."""
+    label = f"nota {str(r['id'])[:40]!r}"
+    raw = r["json"]
+    if not (_valid_id(r["id"]) and r["kind"] in ("note", "web") and isinstance(raw, str)
+            and isinstance(r["created"], str) and isinstance(r["updated"], str) and isinstance(r["title"], str)):
+        rejected.append(label)
+        return None
+    if len(raw) > RESTORE_LIMITS["json_bytes"]:
+        rejected.append(label + " (grande demais)")
+        return None
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        rejected.append(label)
+        return None
+    if not isinstance(doc, dict) or doc.get("id") != r["id"] or doc.get("kind", "note") != r["kind"]:
+        rejected.append(label)
+        return None
+    for key, kind in (("blocks", list), ("strokes", list), ("pages", list), ("canvas", dict), ("story", dict)):
+        if key in doc and not isinstance(doc[key], kind):
+            rejected.append(label)
+            return None
+    doc["title"] = r["title"][:500]
+    return doc
+
+
 class Store:
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
@@ -77,6 +149,8 @@ class Store:
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA busy_timeout=5000")
+        # o que é apagado é sobrescrito com zeros no arquivo (notas apagadas para sempre não ficam no banco)
+        self.db.execute("PRAGMA secure_delete=ON")
         self._migrate()
 
     # ------------------------------------------------------------------ esquema
@@ -230,7 +304,20 @@ class Store:
         ids = [r["id"] for r in self.db.execute("SELECT id FROM documents WHERE trashed_at IS NOT NULL")]
         for doc_id in ids:
             self.delete_forever(doc_id)
+        if ids:
+            self.compact()
         return len(ids)
+
+    def compact(self) -> None:
+        """Reescreve o banco sem as páginas livres e esvazia o registro de alterações (WAL): trechos de
+        notas apagadas não ficam nem no espaço livre do arquivo. Em SSD, o disco pode guardar cópias
+        antigas por conta própria; só a cifra (etapa 3) resolve isso."""
+        try:
+            self.db.execute("INSERT INTO search(search) VALUES('optimize')")
+            self.db.execute("VACUUM")
+            self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
 
     # ------------------------------------------------------------------ pastas
     def folders(self, parent_id: str | None = "*") -> list[Folder]:
@@ -454,41 +541,138 @@ class Store:
 
     def restore_from(self, folder: Path) -> int:
         """Traz as notas de uma cópia de segurança sem duplicar: notas que já existem ficam com a
-        versão mais nova."""
+        versão mais nova.
+
+        A pasta da cópia pode ter sido alterada por outra pessoa (OneDrive, pendrive), então nada dela é
+        aceito sem conferir (0.2.0, pontos G03 e G11): o banco da cópia é aberto só para leitura e precisa
+        passar na conferência do SQLite; cada nota precisa ter o formato do Got It!, dentro dos limites, e o
+        texto passa pelas mesmas limpezas do colar (safehtml); cada mídia só entra se o conteúdo bater com o
+        SHA-256 do nome, com extensão conhecida, sem atalhos nem pontos de montagem. O que for recusado fica
+        em ``self.restore_rejected`` (para o aviso na tela)."""
+        import safehtml
         folder = Path(folder)
+        self.restore_rejected: list[str] = []
         src_db = folder / "gotit.sqlite"
         if not src_db.exists():
             raise FileNotFoundError("Esta pasta não tem uma cópia do Got It!")
-        src = sqlite3.connect(str(src_db))
+        if not _plain_file(src_db) or src_db.stat().st_size > RESTORE_LIMITS["db_bytes"]:
+            raise RestoreError("O arquivo da cópia (gotit.sqlite) não é um arquivo comum ou é grande demais.")
+        try:
+            src = sqlite3.connect(src_db.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        except sqlite3.Error as exc:
+            raise RestoreError(f"Não consegui abrir a cópia ({exc}).") from exc
         src.row_factory = sqlite3.Row
-        count = 0
-        folder_ids = {f.id for f in self.folders("*")}
-        for f in src.execute("SELECT * FROM folders"):
-            if f["id"] not in folder_ids:
-                self.db.execute("INSERT INTO folders(id, parent_id, name, created) VALUES(?,?,?,?)",
-                                (f["id"], None, f["name"], f["created"]))
-        for f in src.execute("SELECT * FROM folders"):
-            self.db.execute("UPDATE folders SET parent_id=? WHERE id=?", (f["parent_id"], f["id"]))
-        for r in src.execute("SELECT * FROM documents"):
-            mine = self.info(r["id"])
-            if mine and mine.updated >= r["updated"]:
-                continue
-            doc = json.loads(r["json"])
-            with self._tx():
-                self.db.execute("DELETE FROM documents WHERE id=?", (r["id"],))
-                self.db.execute(
-                    "INSERT INTO documents(id, kind, title, created, updated, revision, json, folder_id, trashed_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                    (r["id"], r["kind"], r["title"], r["created"], r["updated"], r["revision"], r["json"], r["folder_id"], r["trashed_at"]))
-                self._index(model.normalize(doc))
-            count += 1
-        src.close()
-        if (folder / "assets").is_dir():
-            for path in (folder / "assets").glob("*/*"):
-                dest = self.assets_dir / path.parent.name / path.name
-                if not dest.exists():
-                    dest.parent.mkdir(exist_ok=True)
-                    shutil.copyfile(path, dest)
+        try:
+            try:
+                check = src.execute("PRAGMA quick_check").fetchone()[0]
+                folders_src = src.execute("SELECT id, parent_id, name, created FROM folders").fetchmany(
+                    RESTORE_LIMITS["folders"] + 1)
+                n_docs = src.execute("SELECT count(*) FROM documents").fetchone()[0]
+            except sqlite3.Error as exc:
+                raise RestoreError(f"A cópia não tem o formato do Got It! ({exc}).") from exc
+            if check != "ok":
+                raise RestoreError("A cópia está danificada (o SQLite recusou o arquivo).")
+            if len(folders_src) > RESTORE_LIMITS["folders"] or n_docs > RESTORE_LIMITS["notes"]:
+                raise RestoreError("A cópia tem pastas ou notas demais para ser de um Got It!.")
+            folders = self._restore_folders(folders_src)
+            count = 0
+            wanted_assets: set[str] = set()
+            rows = src.execute("SELECT id, kind, title, created, updated, revision, json, folder_id, trashed_at "
+                               "FROM documents")
+            for r in rows:
+                doc = _restored_document(r, self.restore_rejected)
+                if doc is None:
+                    continue
+                wanted_assets |= {h for h in model.asset_hashes(doc) if isinstance(h, str)}
+                mine = self.info(doc["id"])
+                if mine and mine.updated >= r["updated"]:
+                    continue
+                doc = safehtml.clean_document(doc)
+                folder_id = r["folder_id"] if r["folder_id"] in folders else None
+                trashed = r["trashed_at"] if isinstance(r["trashed_at"], str) else None
+                with self._tx():
+                    self.db.execute("DELETE FROM documents WHERE id=?", (doc["id"],))
+                    self.db.execute(
+                        "INSERT INTO documents(id, kind, title, created, updated, revision, json, folder_id, trashed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (doc["id"], doc["kind"], doc["title"], r["created"], r["updated"], int(r["revision"] or 0),
+                         json.dumps(doc, ensure_ascii=False), folder_id, trashed))
+                    self._index(model.normalize(doc))
+                count += 1
+        finally:
+            src.close()
+        self._restore_assets(folder / "assets", wanted_assets)
         return count
+
+    def _restore_folders(self, rows) -> set[str]:
+        """Pastas da cópia (nome e ligação conferidos, sem voltas: uma pasta dentro dela mesma travaria o menu)."""
+        valid = {}
+        for f in rows:
+            if not (_valid_id(f["id"]) and isinstance(f["name"], str) and isinstance(f["created"], str)):
+                self.restore_rejected.append(f"pasta {str(f['id'])[:40]!r}")
+                continue
+            valid[f["id"]] = (f["parent_id"] if _valid_id(f["parent_id"]) else None, f["name"][:200], f["created"][:40])
+        mine = {f.id for f in self.folders("*")}
+        for fid, (_, name, created) in valid.items():
+            if fid not in mine:
+                self.db.execute("INSERT INTO folders(id, parent_id, name, created) VALUES(?,?,?,?)",
+                                (fid, None, name, created))
+        known = mine | set(valid)
+        for fid, (parent, _, _) in valid.items():
+            if parent not in known:
+                parent = None
+            # sobe pela cadeia de pastas; se voltar à mesma, fica na raiz
+            seen, p = {fid}, parent
+            while p is not None:
+                if p in seen:
+                    parent = None
+                    break
+                seen.add(p)
+                row = self.db.execute("SELECT parent_id FROM folders WHERE id=?", (p,)).fetchone()
+                p = valid[p][0] if p in valid else (row["parent_id"] if row else None)
+            self.db.execute("UPDATE folders SET parent_id=? WHERE id=?", (parent, fid))
+        return known
+
+    def _restore_assets(self, src_dir: Path, wanted: set[str]) -> None:
+        if not src_dir.is_dir() or not _plain_dir(src_dir):
+            return
+        total = 0
+        for digest in sorted(wanted):
+            if not ASSET_DIGEST.match(digest) or self.asset_path(digest):
+                continue
+            sub = src_dir / digest[:2]
+            if not sub.is_dir() or not _plain_dir(sub):
+                continue
+            found = None
+            with os.scandir(sub) as it:
+                for entry in it:
+                    m = ASSET_NAME.match(entry.name)
+                    if m and m.group(1) == digest:
+                        found = Path(entry.path)
+                        break
+            if found is None:
+                continue
+            ext = (ASSET_NAME.match(found.name).group(2) or "").lower()
+            size = found.stat().st_size if _plain_file(found) else -1
+            if ext not in ASSET_EXTENSIONS or size < 0 or size > RESTORE_LIMITS["asset_bytes"] \
+                    or total + size > RESTORE_LIMITS["assets_total_bytes"]:
+                self.restore_rejected.append(f"mídia {found.name}")
+                continue
+            dest = self.assets_dir / digest[:2] / (digest + ext)
+            dest.parent.mkdir(exist_ok=True)
+            tmp = dest.with_suffix(dest.suffix + ".tmp")
+            h = hashlib.sha256()
+            try:
+                with open(found, "rb") as fin, open(tmp, "wb") as fout:
+                    for chunk in iter(lambda: fin.read(1 << 20), b""):
+                        h.update(chunk)
+                        fout.write(chunk)
+                if h.hexdigest() != digest:
+                    raise ValueError("conteúdo diferente do nome")
+                os.replace(tmp, dest)
+                total += size
+            except (OSError, ValueError):
+                tmp.unlink(missing_ok=True)
+                self.restore_rejected.append(f"mídia {found.name}")
 
     def ensure_index(self) -> None:
         row = self.db.execute("SELECT value FROM meta WHERE key='search_index'").fetchone()

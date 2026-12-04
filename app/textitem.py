@@ -14,6 +14,10 @@ CHECK_ON = QColor("#2E6FB7")
 class EditableText(QGraphicsTextItem):
     def __init__(self, parent=None, owner=None):
         super().__init__(parent)
+        import safehtml
+        # documento que não abre arquivos nem endereços citados no HTML (imagens, fundos): ver safehtml.py
+        self._safe_doc = safehtml.SafeTextDocument(self)
+        self.setDocument(self._safe_doc)
         self.owner = owner                      # BlockItem dono da caixa; None no texto da nota
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
         self.document().setUndoRedoEnabled(True)

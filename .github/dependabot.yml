@@ -1,0 +1,8 @@
+# Avisa (com um pull request) quando sai versão nova de uma ação do GitHub usada nos workflows. As ações
+# ficam presas por hash de commit; o Dependabot troca o hash e o comentário da versão juntos (0.2.0, G09).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

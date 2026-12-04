@@ -439,7 +439,8 @@ class TextBlock(BlockItem):
         self.text.setDefaultTextColor(qcolor(state.get("foreground"), "#1F2933"))
         html = state.get("html")
         if html:
-            self.text.document().setHtml(html)
+            import safehtml
+            self.text.document().setHtml(safehtml.clean(html))
         else:
             self.text.document().setPlainText(state.get("text") or "")
         align = state.get("alignment")

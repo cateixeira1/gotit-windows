@@ -2,11 +2,16 @@
 Software), para destacar, anotar, assinar e fazer OCR lá. Se o Prumo não estiver instalado neste
 computador, abre a página dele na Microsoft Store.
 
-Como o Got It! acha o Prumo no Windows (o instalador do Prumo, Inno Setup, registra estes
-lugares — ver build/PrumoPDF.iss no repositório prumo-pdf-windows):
-- o comando "abrir" do tipo de arquivo ``PrumoPDF.Document`` (HKCU e HKLM\\Software\\Classes);
-- o local da instalação na lista de programas (AppId {6F1B2C4E-8D3A-4F5B-9C7E-2A1D0E3F4B5C});
-- as pastas padrão (Arquivos de Programas e a pasta de programas do usuário).
+Como o Got It! acha o Prumo no Windows (0.2.0, ponto G07 da segurança). O instalador do Prumo pede
+administrador e grava em HKLM e em Arquivos de Programas (build/PrumoPDF.iss em prumo-pdf-windows),
+lugares que os programas comuns da conta não conseguem alterar. Por isso o Got It! só aceita:
+- o comando "abrir" do tipo de arquivo ``PrumoPDF.Document`` em HKLM\\Software\\Classes;
+- o local da instalação na lista de programas de HKLM (AppId {6F1B2C4E-8D3A-4F5B-9C7E-2A1D0E3F4B5C});
+- a pasta padrão em Arquivos de Programas;
+e, em qualquer caso, só um PrumoPDF.exe dentro de Arquivos de Programas. Antes, valiam também HKCU (que
+qualquer programa da conta altera, sem administrador), a pasta de programas do usuário e a variável
+GOTIT_PRUMO_EXE: um programa malicioso podia se registrar ali e passaria a ser executado com o PDF da nota
+a cada exportação. A variável continua só para os testes, fora da versão montada.
 O Prumo abre o arquivo passado na linha de comando e, se já estiver aberto, recebe o arquivo na
 janela que já existe."""
 
@@ -47,7 +52,7 @@ def _registry_candidates() -> list[str]:
         return []
     import winreg
     out = []
-    roots = (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE)
+    roots = (winreg.HKEY_LOCAL_MACHINE,)        # só HKLM: HKCU qualquer programa da conta altera
     for root in roots:
         try:
             with winreg.OpenKey(root, r"Software\Classes\PrumoPDF.Document\shell\open\command") as k:
@@ -69,27 +74,62 @@ def _registry_candidates() -> list[str]:
     return out
 
 
+def program_files_dirs() -> list[str]:
+    """Pastas de Arquivos de Programas, lidas do Windows (e não de variáveis de ambiente, que a conta muda)."""
+    if sys.platform != "win32":
+        return []
+    out = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion", 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            for name in ("ProgramFilesDir", "ProgramW6432Dir", "ProgramFilesDir (x86)"):
+                try:
+                    value = winreg.QueryValueEx(k, name)[0]
+                    if value and value not in out:
+                        out.append(value)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def _inside(path: str, folders: list[str]) -> bool:
+    try:
+        real = os.path.normcase(os.path.realpath(path))
+        for f in folders:
+            base = os.path.normcase(os.path.realpath(f))
+            if os.path.commonpath([real, base]) == base:
+                return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def acceptable(path: str, protected: list[str] | None = None) -> bool:
+    """Só um PrumoPDF.exe que exista dentro de Arquivos de Programas (que pede administrador para mudar)."""
+    try:
+        if not path or Path(path).name.lower() != EXE.lower() or not Path(path).is_file():
+            return False
+    except OSError:
+        return False
+    if path.startswith("\\\\") or path.startswith("//"):          # nunca de uma pasta de rede
+        return False
+    return _inside(path, program_files_dirs() if protected is None else protected)
+
+
 def find() -> str | None:
     """Caminho do PrumoPDF.exe instalado, ou None."""
-    candidates = []
-    env = os.environ.get("GOTIT_PRUMO_EXE")
+    import hardening
+    env = hardening.test_env("GOTIT_PRUMO_EXE")          # só nos testes, nunca na versão montada
     if env:
-        candidates.append(env)
-    candidates += _registry_candidates()
-    if sys.platform == "win32":
-        for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
-            base = os.environ.get(var)
-            if base:
-                candidates.append(str(Path(base) / "Prumo PDF" / EXE))
-        local = os.environ.get("LOCALAPPDATA")
-        if local:
-            candidates.append(str(Path(local) / "Programs" / "Prumo PDF" / EXE))
+        return env if Path(env).is_file() else None
+    candidates = _registry_candidates()
+    candidates += [str(Path(base) / "Prumo PDF" / EXE) for base in program_files_dirs()]
     for c in candidates:
-        try:
-            if c and Path(c).is_file():
-                return c
-        except OSError:
-            continue
+        if acceptable(c):
+            return c
     return None
 
 
@@ -109,7 +149,8 @@ def open_store() -> bool:
 
 
 def export_folder() -> Path:
-    """Documentos\\Got It — PDFs: os PDFs mandados ao Prumo ficam num lugar fácil de achar."""
+    """Documentos\\Got It — PDFs: os PDFs mandados ao Prumo ficam num lugar fácil de achar (fora de
+    qualquer proteção do Got It!; a etapa 4 da segurança muda isso)."""
     from PySide6.QtCore import QStandardPaths
     docs = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation) or str(Path.home())
     folder = Path(docs) / "Got It — PDFs"

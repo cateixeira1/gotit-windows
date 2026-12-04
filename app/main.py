@@ -1,9 +1,12 @@
 """Got It! para Windows — ponto de entrada.
 
     GotIt.exe                       abre o app
-    GotIt.exe --data PASTA          usa outra pasta de dados (testes)
-    GotIt.exe --demo PASTA [--screen NOME --shot ARQUIVO.png]   biblioteca de demonstração e captura de tela
-    GotIt.exe --self-test RELATORIO.json                        confere o pacote (usado pelo instalador)
+    GotIt.exe --self-test RELATORIO.json                        confere o pacote (usado pelo instalador);
+                                                                o relatório só pode ir para a pasta temporária
+
+Só no código-fonte (python app\\main.py), nunca na versão montada (ver hardening.py):
+    --data PASTA                    usa outra pasta de dados (testes)
+    --demo PASTA [--screen NOME --shot ARQUIVO.png]             biblioteca de demonstração e captura de tela
 """
 
 from __future__ import annotations
@@ -50,7 +53,10 @@ def self_test(report: str) -> int:
     """Confere se o pacote abre: Qt, fontes, PDF, banco com FTS5, mídia e IA (o que houver)."""
     result = {"version": core.APP_VERSION, "ok": False, "checks": {}}
     try:
-        app = make_app([sys.argv[0], "-platform", "offscreen"] if sys.platform != "win32" else [sys.argv[0]])
+        import hardening
+        result["checks"]["hardening"] = hardening.status()
+        result["checks"]["data_dir"] = str(core.default_data_dir())
+        app = make_app([sys.argv[0], "-platform", "offscreen"] if sys.platform != "win32" else hardening.qt_argv())
         import tempfile
         import theme
         result["checks"]["fonts"] = theme.register_fonts()
@@ -83,13 +89,22 @@ def self_test(report: str) -> int:
             result["checks"]["windows_handwriting"] = handwriting.recognizers() or handwriting._state.get("error") or []
         except Exception as e:
             result["checks"]["windows_handwriting"] = f"erro: {type(e).__name__}"
-        for name in ("litert_lm", "faster_whisper", "winrt.windows.ui.input.inking"):
+        native = ("litert_lm", "faster_whisper", "av", "winrt.windows.ui.input.inking")
+        for name in native:
             try:
                 __import__(name)
                 result["checks"][name] = True
             except Exception as e:
                 result["checks"][name] = f"ausente: {type(e).__name__}"
-        result["ok"] = bool(result["checks"]["fts5"])
+        import safehtml
+        result["checks"]["paste_blocks_files"] = safehtml.self_check()
+        # As bibliotecas nativas têm que abrir com a busca de DLLs restrita (sem o PATH): se uma delas
+        # dependia do PATH, a conferência falha aqui, e não no computador de quem usa.
+        hard = result["checks"]["hardening"]
+        hard_ok = (not hard.get("release") or sys.platform != "win32"
+                   or (hard.get("dll_search_restricted") is True and hard.get("image_load_policy") is True))
+        result["ok"] = bool(result["checks"]["fts5"] and hard_ok and result["checks"]["paste_blocks_files"]
+                            and all(result["checks"][n] is True for n in native))
         del app
     except Exception:
         result["error"] = traceback.format_exc()
@@ -129,6 +144,8 @@ def _crash_log() -> None:
 
 
 def main() -> int:
+    import hardening
+    hardening.harden_process()          # antes de importar o Qt
     _crash_log()
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--data")
@@ -138,11 +155,16 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--self-test")
     parser.add_argument("files", nargs="*")
-    args, rest = parser.parse_known_args()
+    args, _unknown = parser.parse_known_args()     # o que não for do Got It! é ignorado (não vai para o Qt)
+    if hardening.is_release():
+        for opt in hardening.DEV_OPTIONS:
+            setattr(args, opt, None)
     if args.self_test:
+        if not hardening.report_path_allowed(args.self_test):
+            return 2
         return self_test(args.self_test)
     _app_id()
-    app = make_app([sys.argv[0]] + rest)
+    app = make_app(hardening.qt_argv())
     data = args.data
     if args.demo:
         import demo

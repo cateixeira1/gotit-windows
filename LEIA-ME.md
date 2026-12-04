@@ -8,8 +8,27 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 2. Dê dois cliques. Como o instalador não tem assinatura digital de empresa, o Windows pode mostrar “O Windows protegeu o computador”: clique em **Mais informações** e depois em **Executar assim mesmo**.
 3. O instalador não pede senha de administrador (instala para a sua conta). Para atualizar, rode a versão nova por cima: as notas continuam.
 
-O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
+O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
+
+### Novidades da 0.2.0 (segurança, etapa 1)
+- **Senha para abrir o Got It!** (Ajustes › Segurança): pede a senha ao abrir, depois de um tempo sem uso e quando o Windows é bloqueado (Win+L, tampa fechada, suspensão); **Ctrl+Shift+L** bloqueia na hora. Depois de 5 senhas erradas, cada tentativa espera mais. Por enquanto a senha protege a tela, não os arquivos: o cofre, numa próxima versão, vai cifrar as notas.
+- **Esconder o Got It! em capturas de tela** (Ajustes › Segurança): a janela sai preta em capturas, gravações e reuniões por vídeo.
+- **Colar** texto de páginas e documentos não deixa mais o Windows buscar imagens em pastas de rede ou no disco (um trecho preparado podia fazer o computador se identificar a um servidor de fora). Imagens continuam entrando como objeto.
+- **Restaurar uma cópia** confere cada mídia pelo SHA-256 e cada nota pelo formato; o que não confere é recusado e avisado. A cópia de segurança continua sem senha: guarde-a num lugar só seu.
+- **Exportar para o Prumo PDF** só abre o Prumo instalado em Arquivos de Programas (antes, um programa qualquer da conta podia se registrar no lugar dele).
+- **Modelos de IA** conferidos pelo SHA-256 também antes de carregar, quando o arquivo mudou e uma vez por semana.
+- **Lixeira**: esvaziar apaga o texto das notas também de dentro do arquivo do banco. Gravações canceladas não ficam mais na pasta temporária do Windows.
+- Arquivos grandes demais (imagens com mais de 100 milhões de pixels, por exemplo) são recusados ao entrar, em vez de travar a nota.
+- Montagem: bibliotecas com versão e SHA-256 fixos, uv conferido, e só a branch `main` publica o instalador.
+
+### Esqueci a senha do Got It!
+Por segurança, não há como ver a senha. Para tirar o bloqueio (as notas não são afetadas):
+1. Feche o Got It!.
+2. Abra o **Editor do Registro** (tecla Windows, digite `regedit`).
+3. Vá até `HKEY_CURRENT_USER\Software\Color Software\Got It`.
+4. Apague o valor **appLockHash** (e, se existirem, **appLockFailures** e **appLockWaitUntil**).
+5. Abra o Got It! e crie uma senha nova em Ajustes › Segurança.
 
 ### Novidades da 0.1.6
 - **Copiar e colar perto de um objeto**: a cópia não leva mais o quadro invisível do contorno (colado, ele virava um espaço vazio que nunca saía). Notas com esses quadros antigos são limpas ao abrir.

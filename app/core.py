@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "Got It!"
-APP_VERSION = "0.1.6"
+APP_VERSION = "0.2.0"
 APP_USER_MODEL_ID = "ColorSoftware.GotIt"
 ORG_NAME = "Color Software"
 SETTINGS_APP = "Got It"
@@ -27,7 +27,8 @@ def asset_path(*parts: str) -> Path:
 def default_data_dir() -> Path:
     """Notas, mídias e índice de busca. Fora do OneDrive de propósito: um banco SQLite aberto não
     deve ser sincronizado arquivo a arquivo (a cópia de segurança fica em Ajustes)."""
-    override = os.environ.get("GOTIT_DATA")
+    import hardening
+    override = hardening.test_env("GOTIT_DATA")      # só fora da versão montada
     if override:
         return Path(override)
     if sys.platform == "win32":

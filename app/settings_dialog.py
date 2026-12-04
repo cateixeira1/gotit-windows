@@ -81,12 +81,16 @@ class SettingsDialog(QDialog):
         row.addWidget(backup)
         row.addWidget(restore)
         v.addLayout(row)
-        note = QLabel("A cópia é uma pasta comum (pendrive, HD externo, OneDrive). Restaurar não duplica notas: "
-                      "fica a versão mais nova de cada uma.")
+        note = QLabel("A cópia é uma pasta comum (pendrive, HD externo, OneDrive), sem senha: quem tiver a pasta "
+                      "lê as notas. Guarde-a num lugar só seu. Restaurar não duplica notas: fica a versão mais nova "
+                      "de cada uma, e o que não conferir com o original é recusado.")
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.MUTED};")
         v.addWidget(note)
         lay.addWidget(g)
+
+        import applock
+        lay.addWidget(applock.settings_group(self, window.lock))
 
         g = QGroupBox("Inteligência no computador (sem internet depois de baixar)")
         v = QVBoxLayout(g)
@@ -138,10 +142,18 @@ class SettingsDialog(QDialog):
         folder = QFileDialog.getExistingDirectory(self, "Pasta da cópia de segurança", str(Path.home()))
         if not folder:
             return
+        from store import RestoreError
+        self.window.editor.save_now()
         try:
             n = self.window.store.restore_from(Path(folder))
-        except FileNotFoundError as e:
+        except (FileNotFoundError, RestoreError) as e:
             QMessageBox.warning(self, "Restaurar", str(e))
             return
         self.window.sidebar.refresh()
-        QMessageBox.information(self, "Restaurar", f"{n} nota(s) trazidas da cópia.")
+        rejected = getattr(self.window.store, "restore_rejected", [])
+        msg = f"{n} nota(s) trazidas da cópia."
+        if rejected:
+            msg += (f"\n\n{len(rejected)} item(ns) da cópia foram recusados por não conferirem (conteúdo diferente "
+                    "do esperado, formato estranho ou tamanho fora do limite). Se a cópia foi feita por você e não "
+                    "foi mexida, ela pode ter se danificado no disco.")
+        QMessageBox.information(self, "Restaurar", msg)

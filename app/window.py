@@ -64,6 +64,8 @@ class MainWindow(QMainWindow):
         self.settings = QSettings(core.ORG_NAME, core.SETTINGS_APP)
         self.store = Store(data_dir or core.default_data_dir())
         self.store.ensure_index()
+        import media
+        media.clean_recordings(self.store)         # gravações que sobraram de uma queda do app (G13)
         self.assets = Assets(self.store)
         self.thumbs = Thumbs(self)
         import intelligence
@@ -102,6 +104,14 @@ class MainWindow(QMainWindow):
         self.gc_timer.start()
         if self.settings.value("sidebarHidden", "false") == "true":
             self.sidebar.hide()
+        import applock
+        self.lock = applock.AppLock(self)          # senha para abrir e esconder em capturas (G08)
+        if self.lock.enabled:
+            self.lock.lock_now()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.lock.window_shown()
 
     # ------------------------------------------------------------------ início
     def start(self) -> None:

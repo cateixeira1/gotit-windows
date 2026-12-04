@@ -526,7 +526,8 @@ class CanvasScene(QGraphicsScene):
         doc.setDefaultTextOption(opt)
         story = self.doc.get("story") or {}
         if story.get("html"):
-            doc.setHtml(story["html"])
+            import safehtml
+            doc.setHtml(safehtml.clean(story["html"]))
             import wrap
             wrap.clean_floats(doc)          # quadros soltos que um colar antigo deixou no texto
         else:

@@ -1,7 +1,7 @@
 ﻿# Got It! - monta o aplicativo e o instalador no Windows.
 # Rode pelo GERAR_INSTALADOR.bat (duplo clique). Precisa de internet só nesta etapa.
 #
-#   1. instala o "uv" (gerenciador de Python), se ainda não houver;
+#   1. instala o "uv" (gerenciador de Python, versão fixa conferida por SHA-256), se ainda não houver;
 #   2. cria um ambiente Python 3.12 isolado na pasta .venv (não mexe no resto do PC);
 #   3. empacota o aplicativo com o PyInstaller e confere o pacote;
 #   4. instala o Inno Setup, se preciso, e gera o instalador em dist\.
@@ -21,8 +21,22 @@ function Fail($text) { Write-Host ""; Write-Host "ERRO: $text" -ForegroundColor 
 Step "Verificando o uv (gerenciador de Python)"
 $uv = Get-Command uv -ErrorAction SilentlyContinue
 if (-not $uv) {
-    powershell -NoProfile -ExecutionPolicy ByPass -Command "irm https://astral.sh/uv/install.ps1 | iex"
-    $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+    # Versão fixa, conferida por SHA-256 antes de rodar (0.2.0, como no Prumo 1.17.0). Antes, o script de
+    # instalação do site do uv era baixado e executado sem conferência, antes de qualquer outra verificação.
+    $uvVersion = "0.11.32"
+    $uvSha256 = "acfde570451cfdb8689fa159a138ee805ba4e241c466432750302c86254b0984"
+    Write-Host "Instalando o uv $uvVersion..."
+    $uvZip = Join-Path $env:TEMP "uv-$uvVersion-windows.zip"
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-x86_64-pc-windows-msvc.zip" -OutFile $uvZip
+    if ((Get-FileHash $uvZip -Algorithm SHA256).Hash.ToLower() -ne $uvSha256) {
+        Remove-Item $uvZip -ErrorAction SilentlyContinue
+        Fail "O uv baixado não confere com a soma SHA-256 esperada."
+    }
+    $uvDir = Join-Path $env:USERPROFILE ".local\bin"
+    New-Item -ItemType Directory -Force $uvDir | Out-Null
+    Expand-Archive -Path $uvZip -DestinationPath $uvDir -Force
+    Remove-Item $uvZip -ErrorAction SilentlyContinue
+    $env:Path = "$uvDir;$env:Path"
     $uv = Get-Command uv -ErrorAction SilentlyContinue
     if (-not $uv) { Fail "Não foi possível instalar o uv. Feche esta janela, abra de novo e tente outra vez." }
 }
@@ -33,8 +47,10 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
     & uv venv .venv --python 3.12
     if ($LASTEXITCODE -ne 0) { Fail "Falha ao criar o ambiente Python." }
 }
-& uv pip install --python .venv\Scripts\python.exe -r build\requirements.txt
-if ($LASTEXITCODE -ne 0) { Fail "Falha ao instalar as bibliotecas." }
+# Versões exatas, com a soma SHA-256 de cada arquivo (build\requirements.lock): a montagem de hoje e a de
+# amanhã usam as mesmas bibliotecas, e um pacote trocado na origem é recusado.
+& uv pip install --python .venv\Scripts\python.exe --require-hashes -r build\requirements.lock
+if ($LASTEXITCODE -ne 0) { Fail "Falha ao instalar as bibliotecas (versão ou soma SHA-256 diferente do esperado)." }
 $Py = Join-Path $Root ".venv\Scripts\python.exe"
 
 Step "Empacotando o aplicativo"

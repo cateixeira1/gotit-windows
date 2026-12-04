@@ -24,7 +24,7 @@ def load(window):
     with _lock:
         if _model is None:
             from faster_whisper import WhisperModel
-            path = models.path_of(window.store.data_dir, models.SPEECH)
+            path = models.checked_path(window.store.data_dir, models.SPEECH)               # SHA-256 (G10)
             threads = max(1, (os.cpu_count() or 4) - 1)
             _model = WhisperModel(str(path), device="cpu", compute_type="int8", cpu_threads=threads)
         return _model
@@ -117,6 +117,7 @@ class TranscribeDialog(QDialog):
         self.bar.setTextVisible(False)
         self.bar.hide()
         self.status = QLabel("Tudo roda neste computador.")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         self.status.setStyleSheet(f"color: {theme.MUTED};")
         lay.addWidget(self.bar)

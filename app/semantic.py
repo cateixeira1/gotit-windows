@@ -99,7 +99,7 @@ class Index:
         if self.engine is None:
             import litert_lm
             litert_lm.set_min_log_severity(litert_lm.LogSeverity.ERROR)
-            path = models.path_of(self.window.store.data_dir, models.SEMANTIC)
+            path = models.checked_path(self.window.store.data_dir, models.SEMANTIC)        # SHA-256 (G10)
             self.engine = litert_lm.EmbeddingEngine(str(path))
             self.options = litert_lm.EmbeddingOptions(normalize=True, output_size=DIM)
         return self.engine

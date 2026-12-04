@@ -347,6 +347,7 @@ def make_dialog(parent, quote: str, known: list[dict], window=None):
             lay = W.QVBoxLayout(self)
             shown = quote if len(quote) < 220 else quote[:200] + "…"
             q = W.QLabel(f"Trecho: “{shown}”")
+            q.setTextFormat(QtCore.Qt.TextFormat.PlainText)
             q.setWordWrap(True)
             q.setStyleSheet("color: #52606D;")
             lay.addWidget(q)

@@ -37,11 +37,13 @@ class Row(QFrame):
         ic = QLabel()
         ic.setPixmap(icons.pixmap(icon, color if color != theme.INK else theme.ACCENT, 18))
         lab = QLabel(title)
+        lab.setTextFormat(Qt.TextFormat.PlainText)       # nomes de notas e pastas nunca viram HTML (G06)
         lab.setFont(theme.ui_font(10))
         lay.addWidget(ic)
         lay.addWidget(lab, 1)
         if detail:
             d = QLabel(detail)
+            d.setTextFormat(Qt.TextFormat.PlainText)
             d.setStyleSheet(f"color: {theme.MUTED};")
             lay.addWidget(d)
         self.setAccessibleName(title)
@@ -345,6 +347,7 @@ class Sidebar(QWidget):
 
     def _header(self, lay, text: str):
         lab = QLabel(text)
+        lab.setTextFormat(Qt.TextFormat.PlainText)
         lab.setFont(theme.ui_font(9, True))
         lab.setStyleSheet(f"color: {theme.MUTED}; padding: 6px 4px 0 4px;")
         lay.addWidget(lab)
@@ -541,6 +544,7 @@ class ResultRow(QFrame):
         ic = QLabel()
         ic.setPixmap(icons.pixmap("teia" if hit.kind == "web" else "note", theme.ACCENT, 16))
         title = QLabel(hit.title or "Sem título")
+        title.setTextFormat(Qt.TextFormat.PlainText)
         title.setFont(theme.ui_font(10, True))
         top.addWidget(ic)
         top.addWidget(title, 1)
@@ -557,6 +561,7 @@ class ResultRow(QFrame):
         lay.addWidget(s)
         if folder:
             f = QLabel(f"Pasta: {folder}")
+            f.setTextFormat(Qt.TextFormat.PlainText)
             f.setStyleSheet(f"color: {theme.MUTED}; font-size: 8pt;")
             lay.addWidget(f)
 

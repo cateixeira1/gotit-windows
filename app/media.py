@@ -12,6 +12,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSlider, QVBoxLayout,
                                QWidget, QToolButton)
 
+import core
 import icons
 import theme
 
@@ -153,6 +154,7 @@ class RecorderDialog(QDialog):
         self._paused_at = 0.0
         lay = QVBoxLayout(self)
         self.status = QLabel("Pronto para gravar.")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setFont(theme.ui_font(10.5, True))
         self.clock = QLabel("0:00")
         self.clock.setFont(theme.ui_font(26, True))
@@ -161,6 +163,7 @@ class RecorderDialog(QDialog):
         self.level.setRange(0, 100)
         self.level.setTextVisible(False)
         self.device = QLabel("")
+        self.device.setTextFormat(Qt.TextFormat.PlainText)
         self.device.setStyleSheet(f"color: {theme.MUTED};")
         lay.addWidget(self.status)
         lay.addWidget(self.clock)
@@ -208,7 +211,9 @@ class RecorderDialog(QDialog):
         self.recorder.setQuality(QMediaRecorder.Quality.HighQuality)
         self.recorder.errorOccurred.connect(lambda *_: self.status.setText(f"Erro ao gravar: {self.recorder.errorString()}"))
         self.recorder.recorderStateChanged.connect(self._state)
-        tmp = Path(tempfile.gettempdir()) / f"gotit-gravacao-{int(time.time() * 1000)}.m4a"
+        # Gravação numa pasta do próprio Got It! (e não em %TEMP%): uma gravação cancelada ou interrompida
+        # por uma queda do app é apagada aqui mesmo ou na próxima abertura (clean_recordings; G13).
+        tmp = recordings_dir(getattr(parent, "store", None)) / f"gravacao-{int(time.time() * 1000)}.m4a"
         self.target = tmp
         self.recorder.setOutputLocation(QUrl.fromLocalFile(str(tmp)))
 
@@ -270,6 +275,44 @@ class RecorderDialog(QDialog):
             self._finishing = False
             self.recorder.stop()
         super().reject()
+        target = getattr(self, "target", None)
+        if target is not None:
+            # o gravador fecha o arquivo depois de parar: apaga agora e de novo daqui a pouco
+            for delay in (0, 1500, 5000):
+                QTimer.singleShot(delay, lambda t=target: _unlink(t))
+
+
+def _unlink(path: Path) -> None:
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def recordings_dir(store=None) -> Path:
+    """Pasta das gravações em andamento: dentro da pasta de dados do Got It!."""
+    base = Path(store.data_dir) if store is not None else core.default_data_dir()
+    path = base / "gravacoes"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def clean_recordings(store) -> int:
+    """Na abertura: apaga gravações que sobraram de uma vez em que o app fechou no meio (e as antigas
+    gotit-gravacao-*.m4a que as versões até a 0.1.6 deixavam em %TEMP%)."""
+    removed = 0
+    folders = [(recordings_dir(store), "gravacao-*.m4a"), (Path(tempfile.gettempdir()), "gotit-gravacao-*.m4a")]
+    for folder, pattern in folders:
+        try:
+            for p in folder.glob(pattern):
+                try:
+                    p.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return removed
 
 
 class VideoDialog(QDialog):

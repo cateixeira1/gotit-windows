@@ -8,6 +8,7 @@ import hashlib
 import os
 import shutil
 import threading
+import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -87,10 +88,80 @@ def ready_marker(data_dir: Path, spec: ModelSpec) -> Path:
 
 
 def is_ready(data_dir: Path, spec: ModelSpec) -> bool:
+    """Baixado e conferido uma vez (o tamanho bate). Antes de carregar, ``checked_path`` confere de novo."""
     d = folder(data_dir, spec)
     if not all((d / f.name).exists() and (d / f.name).stat().st_size == f.size for f in spec.files):
         return False
     return ready_marker(data_dir, spec).exists()
+
+
+# ---------------------------------------------------------------------- conferência ao carregar (G10)
+# Até a 0.1.6, depois do download só o tamanho era olhado: um arquivo trocado por outro do mesmo tamanho
+# seria lido pelos motores nativos (LiteRT-LM, CTranslate2) dentro do app. Agora a marca .conferido guarda,
+# de cada arquivo, o SHA-256 conferido junto com o tamanho e a data de alteração. Antes de carregar, se a
+# data ou o tamanho mudou (ou se a última conferência tem mais de uma semana), o SHA-256 é calculado de novo;
+# se não bater com o publicado, o arquivo é apagado e o app oferece baixar outra vez.
+RECHECK_SECONDS = 7 * 24 * 3600
+
+
+class ModelChanged(Exception):
+    """O arquivo do modelo não confere com o publicado (ou sumiu): precisa baixar de novo."""
+
+
+def _signature(path: Path) -> dict:
+    st = path.stat()
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def write_marker(data_dir: Path, spec: ModelSpec) -> None:
+    import json
+    d = folder(data_dir, spec)
+    files = {f.name: {**_signature(d / f.name), "sha256": f.sha256} for f in spec.files}
+    ready_marker(data_dir, spec).write_text(json.dumps({"files": files, "checked": time.time()}), encoding="utf-8")
+
+
+def needs_check(data_dir: Path, spec: ModelSpec, now: float | None = None) -> bool:
+    import json
+    try:
+        data = json.loads(ready_marker(data_dir, spec).read_text(encoding="utf-8"))
+        d = folder(data_dir, spec)
+        for f in spec.files:
+            saved = data["files"][f.name]
+            if saved.get("sha256") != f.sha256 or _signature(d / f.name) != {"size": saved["size"],
+                                                                            "mtime_ns": saved["mtime_ns"]}:
+                return True
+        return (now or time.time()) - float(data["checked"]) > RECHECK_SECONDS
+    except (OSError, ValueError, KeyError, TypeError):
+        return True                      # marca antiga ("ok", até a 0.1.6) ou danificada
+
+
+def verify(data_dir: Path, spec: ModelSpec, status=None) -> bool:
+    """Calcula o SHA-256 de cada arquivo; se algum não bater, apaga-o (e a marca) e devolve False."""
+    d = folder(data_dir, spec)
+    for f in spec.files:
+        target = d / f.name
+        if status:
+            status(f"Conferindo {spec.title}…")
+        try:
+            ok = target.stat().st_size == f.size and sha256_of(target) == f.sha256
+        except OSError:
+            ok = False
+        if not ok:
+            target.unlink(missing_ok=True)
+            ready_marker(data_dir, spec).unlink(missing_ok=True)
+            return False
+    write_marker(data_dir, spec)
+    return True
+
+
+def checked_path(data_dir: Path, spec: ModelSpec, status=None) -> Path:
+    """Caminho do modelo para carregar, depois de conferir (quando preciso) que é o arquivo publicado."""
+    if not is_ready(data_dir, spec):
+        raise ModelChanged(f"{spec.title} não está baixado. Baixe em Ajustes › Inteligência no computador.")
+    if needs_check(data_dir, spec) and not verify(data_dir, spec, status):
+        raise ModelChanged(f"O arquivo de {spec.title} foi alterado depois do download e foi apagado por segurança. "
+                           "Baixe de novo em Ajustes › Inteligência no computador.")
+    return path_of(data_dir, spec)
 
 
 def path_of(data_dir: Path, spec: ModelSpec) -> Path:
@@ -164,7 +235,7 @@ class Download(QObject):
                                               "Tente de novo.")
                     return
                 checked += f.size
-            ready_marker(self.data_dir, self.spec).write_text("ok", encoding="utf-8")
+            write_marker(self.data_dir, self.spec)
             self.finished.emit(True, "Pronto.")
         except InterruptedError:
             self.finished.emit(False, "Download pausado. Ele continua de onde parou quando você tocar em Baixar de novo.")

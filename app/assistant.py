@@ -343,7 +343,7 @@ def get_engine(window, status=None):
             litert_lm.set_min_log_severity(litert_lm.LogSeverity.ERROR)
             if status:
                 status("Carregando o modelo (alguns segundos na primeira vez)…")
-            path = models.path_of(window.store.data_dir, models.ASSISTANT)
+            path = models.checked_path(window.store.data_dir, models.ASSISTANT, status)   # SHA-256 (G10)
             import proofread
             threads = proofread.physical_threads()
             _engine = litert_lm.Engine(str(path), backend=litert_lm.Backend.CPU(thread_count=threads), max_num_tokens=CONTEXT,
@@ -376,6 +376,9 @@ class Bubble(QFrame):
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(12, 9, 12, 9)
         self.label = QLabel(text)
+        # texto do assistente e das notas: nunca HTML (um "<img src=\\servidor\...>" escondido numa nota
+        # colada não pode virar imagem buscada na rede; G06)
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.lay.addWidget(self.label)
@@ -480,6 +483,7 @@ class AssistantPanel(QFrame):
         row.addWidget(self.send)
         lay.addLayout(row)
         self.scope_label = QLabel("")
+        self.scope_label.setTextFormat(Qt.TextFormat.PlainText)
         self.scope_label.setStyleSheet(f"color: {theme.MUTED}; font-size: 8pt;")
         lay.addWidget(self.scope_label)
         self.send.clicked.connect(self.ask)

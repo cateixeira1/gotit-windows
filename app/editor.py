@@ -193,6 +193,7 @@ class Editor(QWidget):
         self.view.zoomChanged.connect(lambda *_: QTimer.singleShot(0, self.recenter_bar))
         self.view.horizontalScrollBar().valueChanged.connect(lambda *_: self.recenter_bar())
         self.toast_label = QLabel(self.view)
+        self.toast_label.setTextFormat(Qt.TextFormat.PlainText)
         self.toast_label.setStyleSheet("background: rgba(31,41,51,0.92); color: white; padding: 8px 14px; border-radius: 10px;")
         self.toast_label.hide()
         self.pen_button = RoundButton("pen", "Desenhar com a caneta (ou voltar à seleção)")
@@ -428,9 +429,11 @@ class Editor(QWidget):
             lift["frag"] = frag
         first = t.selectionStart() if lift["kind"] == "text" else c.selectionStart()   # onde a prévia começa
         ghost = QGraphicsTextItem()
+        import safehtml
+        ghost.setDocument(safehtml.SafeTextDocument(ghost))
         ghost.document().setDefaultFont(doc.defaultFont())
         ghost.document().setDocumentMargin(2)
-        ghost.setHtml(frag.toHtml())
+        ghost.setHtml(safehtml.clean(frag.toHtml()))
         full = self._story_text_width(src)
         ghost.setTextWidth(full)
         if lift["kind"] == "text":
@@ -1395,6 +1398,12 @@ class Editor(QWidget):
             path = Path(p)
             ext = path.suffix.lower()
             pos = at + QPointF(i * 24, i * 24) if at is not None else None
+            kind = ("image" if ext in assets_mod.IMAGE_EXT else "pdf" if ext == ".pdf" else
+                    "video" if ext in assets_mod.VIDEO_EXT else "audio" if ext in assets_mod.AUDIO_EXT else
+                    "text" if ext in (".txt", ".md", ".csv") else None)
+            if kind and assets_mod.too_big(path, kind):
+                self.toast(f"{path.name}: arquivo grande demais para entrar numa nota.", 4500)
+                continue
             if ext in assets_mod.IMAGE_EXT:
                 self.insert_image(path, at=pos)
             elif ext == ".pdf":
@@ -1417,6 +1426,9 @@ class Editor(QWidget):
         return max(24, w * scale), max(24, h * scale)
 
     def insert_image(self, path: Path, at=None, sticker: bool = False) -> None:
+        if assets_mod.too_big(path, "image") or not assets_mod.image_pixels_ok(path):
+            self.toast("Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar numa nota.", 4500)
+            return
         digest = self._import_image(path)
         if not digest:
             self.toast("Não foi possível ler esta imagem.")
@@ -1431,6 +1443,9 @@ class Editor(QWidget):
 
     def insert_qimage(self, image: QImage, at=None) -> None:
         if image is None or image.isNull():
+            return
+        if image.width() * image.height() > assets_mod.MAX_IMAGE_PIXELS:
+            self.toast("Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar numa nota.", 4500)
             return
         from PySide6.QtCore import QBuffer, QByteArray, QIODevice
         ba = QByteArray()
@@ -2041,15 +2056,16 @@ class Editor(QWidget):
         """Cola texto. Quadros flutuantes de onde ele veio (outro programa ou uma nota antiga) não
         entram; o texto se ajusta aos objetos da página onde foi colado."""
         import wrap
-        from PySide6.QtGui import QTextDocument, QTextDocumentFragment
+        from PySide6.QtGui import QTextDocumentFragment
         md = QGuiApplication.clipboard().mimeData()
         c = item.textCursor()
         if wrap.in_wrap_frame(c):
             wrap.leave_frame(c)
         self.history.break_group()
         if not plain and md.hasHtml():
-            work = QTextDocument()
-            work.setHtml(md.html())
+            import safehtml
+            work = safehtml.SafeTextDocument()
+            work.setHtml(safehtml.clean(md.html()))     # sem imagens nem caminhos de rede (G06)
             wrap.strip(work)
             wrap.clean_floats(work)
             c.insertFragment(QTextDocumentFragment(work))
@@ -2940,7 +2956,8 @@ class Editor(QWidget):
         dest = prumo.pdf_path(self.doc.get("title") or "Nota")
         self.export_pdf_to(str(dest))
         if prumo.open_pdf(exe, str(dest)):
-            self.toast(f"Abrindo no Prumo PDF… (o PDF ficou em Documentos › {dest.parent.name})", 4500)
+            self.toast(f"Abrindo no Prumo PDF… O PDF ficou em Documentos › {dest.parent.name}, como um arquivo "
+                       "comum, sem a proteção do Got It!.", 6000)
         else:
             QMessageBox.warning(self, "Prumo PDF", f"Não consegui abrir o Prumo PDF. O PDF foi salvo em:\n{dest}")
 
