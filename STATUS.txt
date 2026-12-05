@@ -1,0 +1,7 @@
+﻿commit=86137c6805ddddf40c4ac5d0e200bb268c7ebb5a
+build=success
+test=success
+frozen=success
+screenshots=success
+ref=claude/seguranca-0.2.0
+done=2026-12-05T20:08:29+00:00

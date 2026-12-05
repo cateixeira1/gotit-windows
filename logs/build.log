@@ -1,0 +1,117 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261205200249
+Username: runnervmadfh8\runneradmin
+RunAs User: runnervmadfh8\runneradmin
+Configuration Name: 
+Machine: runnervmadfh8 (Microsoft Windows NT 10.0.26100.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command . 'D:\a\_temp\bbeae8e7-5534-4311-ac12-a1094b359409.ps1'
+Process ID: 3716
+PSVersion: 5.1.26100.33822
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.33822
+BuildVersion: 10.0.26100.33822
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+==> Verificando o uv (gerenciador de Python)
+Instalando o uv 0.11.32...
+uv 0.11.32 (3010295ae 2026-07-23 x86_64-pc-windows-msvc)
+
+==> Preparando o ambiente Python 3.12
+
+
+
+==> Empacotando o aplicativo
+
+
+==> Conferindo o pacote
+{
+  "version": "0.4.0",
+  "ok": true,
+  "checks": {
+    "hardening": {
+      "release": true,
+      "qt_vars_removed": [
+        "QML2_IMPORT_PATH"
+      ],
+      "dll_search_restricted": true,
+      "image_load_policy": true
+    },
+    "data_dir": "C:\\Users\\runneradmin\\AppData\\Local\\Color Software\\Got It",
+    "fonts": [
+      "Caveat",
+      "Caveat",
+      "Indie Flower",
+      "Kalam",
+      "Patrick Hand"
+    ],
+    "fts5": true,
+    "vault": true,
+    "pdfium": 8149,
+    "multimedia": true,
+    "mathink": [
+      "1+1="
+    ],
+    "mathsolve": true,
+    "windows_handwriting": [
+      "Microsoft English (US) Handwriting Recognizer",
+      "Microsoft English (Canada) Handwriting Recognizer"
+    ],
+    "litert_lm": true,
+    "faster_whisper": true,
+    "av": true,
+    "winrt.windows.ui.input.inking": true,
+    "sandbox": {
+      "level": "appcontainer",
+      "image": [
+        40,
+        30
+      ],
+      "pdf": [
+        100,
+        150
+      ],
+      "probe": {
+        "read": {
+          "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\gotit-conferencia-4mgu14ly\\segredo.txt": "PermissionError: [Errno 13] Permission denied: 'C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\gotit-conferencia-4mgu14ly\\\\segredo.txt'"
+        },
+        "level": "appcontainer",
+        "write": "PermissionError: [Errno 13] Permission denied: 'C:\\\\Users\\\\runneradmin\\\\gotit-leitor-teste-7368.txt'",
+        "list": "PermissionError: [WinError 5] Access is denied: 'C:\\\\Users\\\\runneradmin'",
+        "network": "PermissionError: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions",
+        "process": "PermissionError: [Errno 13] Permission denied: 'nul'",
+        "temp_write": "FileNotFoundError: [Errno 2] No such file or directory: 'C:\\\\Users\\\\runneradmin\\\\AppData\\\\Local\\\\Packages\\\\colorsoftware.gotit.leitor\\\\AC\\\\Temp\\\\gotit-troca\\\\tmpsv11eddx'",
+        "appcontainer": true,
+        "integrity": 4096
+      },
+      "isolated": true,
+      "ok": true,
+      "status": {
+        "batch": {
+          "level": "appcontainer",
+          "starts": 1,
+          "crashes": 1,
+          "errors": [
+            "appcontainer: SandboxTimeout('A leitura deste arquivo passou do tempo e foi interrompida.')"
+          ],
+          "last_failure": "ping: "
+        }
+      }
+    },
+    "paste_blocks_files": true
+  }
+}
+
+==> Gerando o instalador
+
+
+PRONTO! Instalador gerado:
+  D:\a\gotit-windows\gotit-windows\dist\GotIt_Setup_0.4.0.exe
+**********************
+Windows PowerShell transcript end
+End time: 20261205200628
+**********************
