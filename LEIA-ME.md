@@ -11,6 +11,16 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.4.0 (segurança, etapa 3: o cofre)
+- **Cofre**: as notas, os títulos, os nomes das pastas, as imagens, os PDFs, os áudios, os vídeos, as miniaturas da lista e o índice da busca ficam cifrados no disco (AES-256-GCM). Sem a senha, quem copiar a pasta do Got It! (ou o disco inteiro) vê só dados embaralhados. O formato é o mesmo do cofre do Prumo PDF.
+- **Ligar o cofre**: na primeira abertura da 0.4.0 o Got It! oferece o cofre (já marcado). Também dá para ligar em Ajustes › Segurança › **Ligar o cofre…**. As notas que já existem passam para o cofre na hora; numa biblioteca grande isso leva alguns minutos.
+- **Senha**: com o cofre, a senha do Got It! é a senha do cofre. Ela é pedida ao abrir, depois do tempo sem uso, no Win+L e no Ctrl+Shift+L. Quando o Got It! bloqueia, a chave sai da memória junto com tudo o que estava decifrado.
+- **Chave de recuperação** (9 grupos de 4 letras e números): aparece uma vez, ao ligar o cofre. Guarde-a impressa ou num lugar só seu, fora do computador. Ela destranca o cofre se a senha for esquecida. Dá para gerar outra em Ajustes › Segurança › **Nova chave de recuperação…** (a antiga deixa de valer).
+- **Mudar a senha** não recifra as notas: é imediato.
+- **Cópia de segurança** feita com o cofre ligado sai cifrada, com o arquivo `cofre.gotit` junto. Para restaurar, o Got It! pede a senha (ou a chave de recuperação) daquela cópia.
+- **Vídeos e áudios** tocam decifrados aos pedaços, na memória, sem cópia aberta no disco. "Abrir no leitor do Windows" precisa entregar um arquivo aberto ao outro programa: essa cópia fica em `tmp\abertos` e é apagada ao bloquear e ao fechar o Got It!.
+- Continuam visíveis no disco: quantas notas e mídias existem, os tamanhos e as datas. O PDF enviado ao Prumo PDF continua saindo sem cifra, em Documentos.
+
 ### Novidades da 0.3.0 (segurança, etapa 2)
 - **Leitor isolado**: imagens, PDFs, áudios e vídeos que entram numa nota são lidos num processo à parte, preso numa caixa de areia do Windows (AppContainer), sem acesso às notas, aos seus arquivos, à internet e sem poder abrir programas. Um arquivo preparado para atacar um leitor de imagem, de PDF ou de vídeo fica preso lá dentro.
 - **Cópia segura de cada mídia**: o Got It! mostra uma cópia refeita pelo leitor isolado (a imagem é redesenhada do zero, sem os metadados escondidos; o áudio e o vídeo são reconvertidos para AAC e H.264). O original fica guardado e é o que sai em "Salvar como".
@@ -35,7 +45,9 @@ O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os
 - Montagem: bibliotecas com versão e SHA-256 fixos, uv conferido, e só a branch `main` publica o instalador.
 
 ### Esqueci a senha do Got It!
-Por segurança, não há como ver a senha. Para tirar o bloqueio (as notas não são afetadas):
+**Com o cofre ligado (0.4.0)**: na tela da senha, clique em **Usar a chave de recuperação**, digite a chave e crie uma senha nova. Sem a senha e sem a chave de recuperação, **não há como abrir as notas**: nem a Color Software consegue. Apagar valores do Registro não adianta com o cofre.
+
+**Sem o cofre** (só a senha de abrir, da 0.2.0): não há como ver a senha. Para tirar o bloqueio (as notas não são afetadas):
 1. Feche o Got It!.
 2. Abra o **Editor do Registro** (tecla Windows, digite `regedit`).
 3. Vá até `HKEY_CURRENT_USER\Software\Color Software\Got It`.

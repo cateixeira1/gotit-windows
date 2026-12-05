@@ -150,20 +150,30 @@ class Index:
         row = self.db.execute("SELECT revision, model FROM docs WHERE doc_id=?", (doc_id,)).fetchone()
         if row and row[0] == revision and row[1] == MODEL_TAG:
             return
-        doc = model.normalize(json.loads(found[2]))
+        store = self.window.store
+        doc = model.normalize(json.loads(store._dec(found[2], "documents", "json", doc_id)))
         wanted = []
         for part, text in model.collect_text(doc):
             for piece in chunks(text):
                 h = hashlib.sha256(f"{doc['title']}\n{piece}".encode()).hexdigest()
                 wanted.append((part, h, piece))
+        v = store.vault
+        if v is not None:
+            # com o cofre: o trecho e o vetor (que também revela o conteúdo) cifrados; o resumo que identifica
+            # o trecho passa a ser um HMAC, para não confirmar textos conhecidos
+            wanted = [(part, v.asset_name(h), piece) for part, h, piece in wanted]
         have = {r[0]: r for r in self.db.execute("SELECT hash, part, text, vector FROM chunks WHERE doc_id=?", (doc_id,))}
         rows = []
         for part, h, piece in wanted:
             if h in have:
-                rows.append((doc_id, part, h, piece, have[h][3]))
+                rows.append((doc_id, part, h, have[h][2], have[h][3]))
                 continue
-            vec = self.embed(document_prompt(doc["title"], piece))
-            rows.append((doc_id, part, h, piece, vec.astype(np.float32).tobytes()))
+            vec = self.embed(document_prompt(doc["title"], piece)).astype(np.float32).tobytes()
+            text = piece
+            if v is not None:
+                text = v.seal_value(piece, f"chunks/text/{doc_id}/{h}")
+                vec = v.seal_blob(vec, f"chunks/vector/{doc_id}/{h}")
+            rows.append((doc_id, part, h, text, vec))
         self.db.execute("BEGIN")
         self.db.execute("DELETE FROM chunks WHERE doc_id=?", (doc_id,))
         self.db.executemany("INSERT INTO chunks(doc_id, part, hash, text, vector) VALUES(?,?,?,?,?)", rows)
@@ -180,7 +190,11 @@ class Index:
     # ------------------------------------------------------------------ busca
     def _load_matrix(self):
         if self._matrix is None:
-            rows = self.db.execute("SELECT rowid, doc_id, part, vector FROM chunks").fetchall()
+            rows = self.db.execute("SELECT rowid, doc_id, part, vector, hash FROM chunks").fetchall()
+            v = self.window.store.vault
+            if v is not None:
+                rows = [(r[0], r[1], r[2], v.open_blob(r[3], f"chunks/vector/{r[1]}/{r[4]}")
+                         if isinstance(r[3], bytes) and r[3][:4] == b"GIR1" else r[3]) for r in rows]
             if not rows:
                 self._matrix = (np.zeros((0, DIM), np.float32), [])
             else:
@@ -201,8 +215,11 @@ class Index:
             rowid, doc_id, part = meta[i]
             if only is not None and doc_id not in only:
                 continue
-            text = self.db.execute("SELECT text FROM chunks WHERE rowid=?", (rowid,)).fetchone()
-            out.append((float(scores[i]), doc_id, part, text[0] if text else ""))
+            text = self.db.execute("SELECT text, hash FROM chunks WHERE rowid=?", (rowid,)).fetchone()
+            value = text[0] if text else ""
+            if isinstance(value, bytes):
+                value = self.window.store._dec(value, "chunks", "text", f"{doc_id}/{text[1]}")
+            out.append((float(scores[i]), doc_id, part, value))
             if len(out) >= limit:
                 break
         return out
@@ -210,6 +227,12 @@ class Index:
     def close(self) -> None:
         self.queue.put(None)
         self.release()
+
+
+def lock() -> None:
+    """Cofre trancado: os vetores decifrados saem da memória."""
+    if _index is not None:
+        _index._matrix = None
 
 
 def enabled(window) -> bool:

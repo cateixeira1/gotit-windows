@@ -11,7 +11,7 @@ import threading
 from collections import OrderedDict
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff", ".heic", ".heif", ".avif"}
@@ -78,6 +78,20 @@ class Assets:
             return "unsafe" if self.store.clean_info(digest) and self.store.clean_info(digest)[0] == "unsafe" else "failed"
         return self.cleaner.state(digest)
 
+    def clear(self) -> None:
+        """Ao trancar o cofre: nenhuma imagem decifrada fica na memória do app."""
+        with self.cache.lock:
+            self.cache.items.clear()
+            self.cache.used = 0
+        self._pdf_counts.clear()
+        self._pdf_sizes.clear()
+        import sandbox
+        for name in ("view", "batch"):              # o leitor isolado também esquece os documentos
+            try:
+                sandbox.worker(name).stop()
+            except Exception:  # noqa: BLE001
+                pass
+
     def _forget(self, digest: str) -> None:
         self._pdf_counts.pop(digest, None)
         self._pdf_sizes.pop(digest, None)
@@ -93,12 +107,19 @@ class Assets:
         cached = self.cache.get(key)
         if cached is not None:
             return cached
-        path = self.store.clean_path(digest)
-        if path is None:
-            if self.store.clean_info(digest) is None:
+        clean = self.store.clean_digest(digest)
+        if clean is None:
+            if self.store.clean_info(digest) is None and not self.store.locked:
                 self.cleaner.request(digest, first=True)        # nota antiga: higieniza e redesenha depois
             return None
-        reader = QImageReader(str(path))
+        try:
+            data = self.store.asset_bytes(clean)               # decifrada na memória, com o cofre
+        except Exception:  # noqa: BLE001 - cofre trancado, arquivo sumido ou alterado
+            return None
+        buf = QBuffer()
+        buf.setData(QByteArray(data))
+        buf.open(QIODevice.OpenModeFlag.ReadOnly)
+        reader = QImageReader(buf)
         reader.setAutoTransform(False)                      # a cópia higienizada já está de pé
         size = reader.size()
         if size.isValid() and size.width() * size.height() > MAX_IMAGE_PIXELS:
@@ -124,8 +145,10 @@ class Assets:
         path = self.path(digest)
         if not path:
             return None
+        import sandbox
+        doc = sandbox.Doc.lazy(f"a:{digest}", lambda: self.store.asset_bytes(digest), path.stat().st_size)
         try:
-            return fn(path, *args, **kw)
+            return fn(doc, *args, **kw)
         except reader.SandboxError as exc:
             if reader.unsafe_kind(exc):
                 self._pdf_failed.add(digest)

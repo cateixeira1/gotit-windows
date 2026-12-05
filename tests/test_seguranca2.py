@@ -220,7 +220,7 @@ def test_video_gets_poster_and_clean_copy(window, qapp, tmp_path):
     with av.open(str(clean)) as c:
         codecs = {s.type: s.codec_context.name for s in c.streams}
     assert codecs == {"video": "h264", "audio": "aac"}
-    assert ed.playable_path(item) == clean
+    assert window.store.asset_path(ed.playable_digest(item)) == clean
 
 
 def test_video_not_ready_is_not_played_from_original(window, qapp, tmp_path):
@@ -231,7 +231,7 @@ def test_video_not_ready_is_not_played_from_original(window, qapp, tmp_path):
     try:
         ed.insert_video(src)
         item = [x for x in ed.scene.items_by_id.values() if x.kind == "video"][0]
-        assert ed.playable_path(item) is None                         # não toca o original
+        assert ed.playable_digest(item) is None                         # não toca o original
         assert "Preparando" in ed.toast_label.text()
     finally:
         window.assets.cleaner.paused = False

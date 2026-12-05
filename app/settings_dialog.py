@@ -143,10 +143,12 @@ class SettingsDialog(QDialog):
         if not folder:
             return
         from store import RestoreError
+        import vault
+        import vault_ui
         self.window.editor.save_now()
         try:
-            n = self.window.store.restore_from(Path(folder))
-        except (FileNotFoundError, RestoreError) as e:
+            n = self.window.store.restore_from(Path(folder), unlock=vault_ui.unlock_backup(self))
+        except (FileNotFoundError, RestoreError, vault.VaultError) as e:
             QMessageBox.warning(self, "Restaurar", str(e))
             return
         self.window.sidebar.refresh()

@@ -70,6 +70,7 @@ def self_test(report: str) -> int:
             store.save(doc)
             result["checks"]["fts5"] = len(store.search("indenizacao")) == 1
             store.close()
+        result["checks"]["vault"] = vault_check()
         import pypdfium2
         result["checks"]["pdfium"] = pypdfium2.version.PDFIUM_INFO.build if hasattr(pypdfium2, "version") else True
         try:
@@ -105,7 +106,7 @@ def self_test(report: str) -> int:
         hard = result["checks"]["hardening"]
         hard_ok = (not hard.get("release") or sys.platform != "win32"
                    or (hard.get("dll_search_restricted") is True and hard.get("image_load_policy") is True))
-        result["ok"] = bool(result["checks"]["fts5"] and hard_ok and result["checks"]["paste_blocks_files"]
+        result["ok"] = bool(result["checks"]["fts5"] and hard_ok and result["checks"]["vault"] is True and result["checks"]["paste_blocks_files"]
                             and result["checks"]["sandbox"].get("ok")
                             and all(result["checks"][n] is True for n in native))
         del app
@@ -113,6 +114,38 @@ def self_test(report: str) -> int:
         result["error"] = traceback.format_exc()
     Path(report).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if result["ok"] else 1
+
+
+def vault_check():
+    """O cofre (0.4.0): cria, cifra uma nota e uma mídia, tranca, destranca pela senha e pela chave de
+    recuperação e confere que o texto não aparece no disco."""
+    import tempfile
+    import model
+    import vault
+    from store import Store
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        v, code = vault.Vault.create(folder, "senha de teste")
+        store = Store(folder, v)
+        doc = store.create(model.new_document("Sigilo"))
+        doc["story"] = {"html": "", "text": "segredo profissional"}
+        store.save(doc)
+        digest = store.import_bytes(b"conteudo da midia " * 100, ".txt")
+        ok = len(store.search("segredo")) == 1 and store.asset_bytes(digest).startswith(b"conteudo")
+        store.close()
+        raw = b"".join(p.read_bytes() for p in folder.rglob("*") if p.is_file())
+        if b"segredo" in raw or b"Sigilo" in raw or b"conteudo da midia" in raw:
+            return "texto às claras no disco"
+        again = vault.Vault.load(vault.Vault.keyfile_in(folder))
+        if again.unlock_password("errada") or not again.unlock_password("senha de teste"):
+            return "senha"
+        third = vault.Vault.load(vault.Vault.keyfile_in(folder))
+        if not third.unlock_recovery(code):
+            return "chave de recuperação"
+        store = Store(folder, third)
+        ok = ok and store.load(doc["id"])["title"] == "Sigilo" and len(store.search("segredo")) == 1
+        store.close()
+        return True if ok else "leitura"
 
 
 def sandbox_check() -> dict:
@@ -235,8 +268,22 @@ def main() -> int:
     if args.demo:
         import demo
         data = demo.build(Path(args.demo), keep=args.keep)
+    v = None
+    import vault
+    folder = Path(data) if data else core.default_data_dir()
+    if vault.Vault.exists(folder):
+        # 0.4.0: com o cofre, nada da biblioteca é lido antes da senha
+        try:
+            v = vault.Vault.load(vault.Vault.keyfile_in(folder))
+        except vault.VaultError as exc:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.critical(None, core.APP_NAME, str(exc))
+            return 1
+        import vault_ui
+        if vault_ui.UnlockDialog(v).exec() != vault_ui.QDialog.DialogCode.Accepted:
+            return 0
     from window import MainWindow
-    win = MainWindow(Path(data) if data else None)
+    win = MainWindow(Path(data) if data else None, v)
     if args.screen:
         import demo
         demo.show(win, args.screen, args.shot)

@@ -162,19 +162,26 @@ class Cleaner(QObject):
             self._done.emit(res)
 
     def process(self, job: str, digest: str) -> Result:
-        path = self.store.asset_path(digest)
-        if path is None:
+        import vault
+        store = self.store
+        if store.asset_path(digest) is None:
             return Result(digest, "missing")
-        kind = kind_of(path)
         try:
+            ext = store.asset_ext(digest)
+            kind = kind_of(Path("x" + ext))
+            # o leitor isolado recebe a mídia decifrada (bytes pelo canal, ou uma cópia na pasta de troca dele)
+            source = (lambda dest: store.export_asset(digest, dest))
             if job == "info":
-                return self._info(digest, path)
+                return self._info(digest, source, ext, kind)
             if kind == "image":
-                return self._image(digest, path)
+                return self._image(digest)
             if kind in ("video", "audio"):
-                return self._media(digest, path, kind)
+                return self._media(digest, source, ext, kind)
             if kind == "pdf":
-                reader.pdf_info(path, name="batch")
+                with store.open_asset(digest) as f:
+                    size = f.size
+                doc = sandbox.Doc.lazy(f"a:{digest}", lambda: store.asset_bytes(digest), size)
+                reader.pdf_info(doc, name="batch")
                 return Result(digest, "self")
             return Result(digest, "failed", detail="tipo de arquivo desconhecido")
         except sandbox.SandboxError as exc:
@@ -183,23 +190,29 @@ class Cleaner(QObject):
             if exc.kind in ("unavailable",):
                 return Result(digest, "retry", detail=getattr(exc, "detail", str(exc)))
             return Result(digest, "failed", detail=f"{exc.kind}: {exc}")
+        except vault.VaultLocked:
+            return Result(digest, "retry", detail="cofre trancado")
+        except vault.VaultError as exc:
+            return Result(digest, "failed", detail=str(exc))
         except OSError as exc:
             return Result(digest, "retry", detail=repr(exc))
 
-    def _image(self, digest: str, path: Path) -> Result:
-        if path.stat().st_size > MAX_IMAGE_BYTES:
-            return Result(digest, "failed", detail="arquivo grande demais")
-        w, h, alpha, pixels = reader.clean_image(path.read_bytes())
+    def _image(self, digest: str) -> Result:
+        with self.store.open_asset(digest) as f:
+            if f.size > MAX_IMAGE_BYTES:
+                return Result(digest, "failed", detail="arquivo grande demais")
+            data = f.read_all()
+        w, h, alpha, pixels = reader.clean_image(data)
         data, ext = encode_image(w, h, alpha, pixels)
         clean = self.store.import_bytes(data, ext)
         return Result(digest, "ok", clean, extra={"size": (w, h)})
 
-    def _media(self, digest: str, path: Path, kind: str) -> Result:
+    def _media(self, digest: str, source, ext: str, kind: str) -> Result:
         def progress(done, total, _msg=None):
             if total:
                 self.progress.emit(digest, min(1.0, done / total))
         tmp_dir = self.store.data_dir / "tmp"
-        tmp, duration = reader.media_clean(path, kind, tmp_dir, progress)
+        tmp, duration = reader.media_clean(source, kind, tmp_dir, progress, ext=ext)
         try:
             clean = self.store.import_asset(tmp, ".mp4" if kind == "video" else ".m4a")
         finally:
@@ -209,8 +222,8 @@ class Cleaner(QObject):
                 pass
         return Result(digest, "ok", clean, extra={"duration": duration})
 
-    def _info(self, digest: str, path: Path) -> Result:
-        info = reader.media_info(path, frame=kind_of(path) == "video")
+    def _info(self, digest: str, source, ext: str, kind: str | None) -> Result:
+        info = reader.media_info(source, frame=kind == "video", ext=ext)
         extra = {"duration": info["duration"]}
         if info["poster"] is not None:
             w, h, px = info["poster"]
@@ -233,7 +246,8 @@ class Cleaner(QObject):
             except Exception:  # noqa: BLE001
                 pass
         elif res.status == "retry":
-            self._retry_later(res.original, job)
+            if res.detail != "cofre trancado":        # trancado: a varredura ao destrancar pega de novo
+                self._retry_later(res.original, job)
         with self._lock:
             callbacks = self._callbacks.pop(f"{job}:{res.original}", [])
         for cb in callbacks:

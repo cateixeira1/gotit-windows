@@ -33,12 +33,37 @@ class Thumbs:
                     pass
 
     def put_live(self, doc_id: str, rev: int, image: QImage) -> None:
+        """Guarda a miniatura (cifrada com a chave "local miniaturas", com o cofre)."""
         self.memory[doc_id] = (rev, image)
         try:
-            image.save(str(self._path(doc_id, rev)), "PNG")
+            from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+            ba = QByteArray()
+            buf = QBuffer(ba)
+            buf.open(QIODevice.OpenModeFlag.WriteOnly)
+            image.save(buf, "PNG")
+            data = bytes(ba.data())
+            v = self.window.store.vault
+            if v is not None:
+                data = v.seal_local(data, "miniaturas")
+            path = self._path(doc_id, rev)
+            tmp = path.with_name(path.name + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(path)
             self._drop_old(doc_id, rev)
         except Exception:
             pass
+
+    def clear_memory(self) -> None:
+        self.memory.clear()
+
+    def wipe(self) -> None:
+        """Apaga todas as miniaturas do disco (ao ligar o cofre: as antigas eram abertas)."""
+        self.memory.clear()
+        for p in self.dir.glob("*"):
+            try:
+                p.unlink()
+            except OSError:
+                pass
 
     def get(self, doc_id: str, rev: int) -> QImage | None:
         hit = self.memory.get(doc_id)
@@ -46,7 +71,17 @@ class Thumbs:
             return hit[1]
         path = self._path(doc_id, rev)
         if path.exists():
-            img = QImage(str(path))
+            img = QImage()
+            try:
+                data = path.read_bytes()
+                v = self.window.store.vault
+                if v is not None:
+                    data = v.open_local(data, "miniaturas")
+                elif data[:8] != b"\x89PNG\r\n\x1a\n":
+                    data = b""
+                img.loadFromData(data, "PNG")
+            except Exception:  # noqa: BLE001 - cofre trancado ou miniatura de outro cofre: desenha de novo
+                img = QImage()
             if not img.isNull():
                 self.memory[doc_id] = (rev, img)
                 return img

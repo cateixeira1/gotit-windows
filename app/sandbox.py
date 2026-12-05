@@ -405,7 +405,19 @@ class Doc:
             self.path = p
             self.key = f"f:{os.path.abspath(p)}|{st.st_size}|{st.st_mtime_ns}"
 
+    @classmethod
+    def lazy(cls, key: str, loader, size: int) -> "Doc":
+        """Documento identificado por `key` cujos bytes só são lidos (por `loader`) quando o leitor pede:
+        uma mídia do cofre, decifrada na memória."""
+        d = cls.__new__(cls)
+        d._bytes, d.path, d.key, d._loader, d._size = None, None, key, loader, size
+        return d
+
     def data(self) -> bytes:
+        if getattr(self, "_loader", None) is not None:
+            if self._size > MAX_DOC:
+                raise SandboxError(TOO_BIG_MESSAGE, "too_big")
+            return self._loader()
         if self._bytes is not None:
             return self._bytes
         size = self.path.stat().st_size

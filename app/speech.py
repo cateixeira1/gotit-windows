@@ -30,11 +30,12 @@ def load(window):
         return _model
 
 
-def decode(path, on_progress=None) -> "np.ndarray":
+def decode(path, on_progress=None, ext: str | None = None) -> "np.ndarray":
     """Áudio em 16 kHz mono (float32), decodificado no leitor isolado (0.3.0): o FFmpeg não lê o arquivo
-    recebido neste processo; a transcrição só recebe as amostras."""
+    recebido neste processo; a transcrição só recebe as amostras. `path` pode ser uma função que grava a
+    mídia (decifrada, com o cofre) na pasta de troca do leitor."""
     import reader
-    return reader.audio_pcm(path, on_progress)
+    return reader.audio_pcm(path, on_progress, ext=ext)
 
 
 def shutdown() -> None:
@@ -51,6 +52,7 @@ class Job(QObject):
     def __init__(self, window, path, language):
         super().__init__()
         self.window, self.path, self.language = window, path, language
+        self.ext = None
         self.cancel = threading.Event()
 
     def start(self):
@@ -61,7 +63,7 @@ class Job(QObject):
             self.progress.emit(0.0, "Carregando o modelo de voz…")
             wm = load(self.window)
             self.progress.emit(0.0, "Lendo o áudio…")
-            audio = decode(self.path)
+            audio = decode(self.path, ext=self.ext)
             segments, info = wm.transcribe(audio, language=self.language, vad_filter=True, beam_size=3,
                                            condition_on_previous_text=True)
             total = max(1.0, float(info.duration or 1))
@@ -130,7 +132,8 @@ class TranscribeDialog(QDialog):
         self.job = None
 
     def start(self):
-        path = self.window.store.asset_path(self.item.data_state.get("asset"))
+        store, digest = self.window.store, self.item.data_state.get("asset")
+        path = store.asset_path(digest)
         if not path:
             self.status.setText("O arquivo deste áudio não foi encontrado.")
             return
@@ -139,7 +142,8 @@ class TranscribeDialog(QDialog):
         self.window.settings.setValue("transcriptionPlace", self.place.currentData())
         self.go.setEnabled(False)
         self.bar.show()
-        self.job = Job(self.window, path, code)
+        self.job = Job(self.window, lambda dest: store.export_asset(digest, dest), code)
+        self.job.ext = store.asset_ext(digest)
         self.job.progress.connect(self._progress, Qt.ConnectionType.QueuedConnection)
         self.job.done.connect(self._done, Qt.ConnectionType.QueuedConnection)
         self.job.failed.connect(self._failed, Qt.ConnectionType.QueuedConnection)

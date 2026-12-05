@@ -59,10 +59,11 @@ class EmptyState(QWidget):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, data_dir=None):
+    def __init__(self, data_dir=None, vault=None):
         super().__init__()
         self.settings = QSettings(core.ORG_NAME, core.SETTINGS_APP)
-        self.store = Store(data_dir or core.default_data_dir())
+        self.store = Store(data_dir or core.default_data_dir(), vault)     # com o cofre, já destrancado (main.py)
+        self._clear_opened()
         self.store.ensure_index()
         import media
         media.clean_recordings(self.store)         # gravações que sobraram de uma queda do app (G13)
@@ -113,12 +114,63 @@ class MainWindow(QMainWindow):
             self.sidebar.hide()
         import applock
         self.lock = applock.AppLock(self)          # senha para abrir e esconder em capturas (G08)
-        if self.lock.enabled:
+        if self.lock.enabled and not self.store.sealed:     # com o cofre, a senha já foi pedida em main.py
             self.lock.lock_now()
 
     def showEvent(self, e):
         super().showEvent(e)
         self.lock.window_shown()
+
+    # ------------------------------------------------------------------ cofre (0.4.0)
+    def _clear_opened(self) -> None:
+        """Cópias decifradas abertas em programas de fora ("Abrir no leitor do Windows")."""
+        folder = self.store.data_dir / "tmp" / "abertos"
+        for p in folder.glob("*") if folder.is_dir() else ():
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+    def _forget_decrypted(self) -> None:
+        self.editor.close_document()
+        self.assets.clear()
+        self.thumbs.clear_memory()
+        import semantic
+        semantic.lock()
+        self.sidebar.active_id = None
+        self.stack.setCurrentWidget(self.empty)
+        self.setWindowTitle(core.APP_NAME)
+
+    def prepare_for_vault(self) -> None:
+        """Antes de passar a biblioteca para o cofre: nada aberto, nada sendo higienizado ou indexado."""
+        self._forget_decrypted()
+        self.assets.cleaner.paused = True
+        import semantic
+        semantic.shutdown()
+        self.thumbs.wipe()
+
+    def vault_ready(self) -> None:
+        self.assets.cleaner.paused = False
+        self.assets.clear()
+        self.lock.restart_idle()
+        self.sidebar.refresh()
+        self.start()
+
+    def vault_locked(self) -> None:
+        """Trancado: a nota fecha, a memória esquece o que foi decifrado e a chave é zerada."""
+        self.assets.cleaner.paused = True
+        self._forget_decrypted()
+        self._clear_opened()
+        self.store.lock()
+
+    def vault_unlocked(self) -> None:
+        self.store.unlocked_again()
+        self.assets.cleaner.paused = False
+        self.sidebar.refresh()
+        last = self.store.last_opened()
+        if last:
+            self.open_note(last)
+        QTimer.singleShot(5000, self._sweep_media)
 
     def _media_cleaned(self, digest: str) -> None:
         try:
@@ -133,6 +185,9 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ início
     def start(self) -> None:
+        if not self.store.sealed and str(self.settings.value("vaultOffered", "false")).lower() != "true":
+            import vault_ui
+            QTimer.singleShot(400, lambda: vault_ui.offer(self))        # 0.4.0: o cofre oferecido uma vez
         mode = self.settings.value("onLaunch", "last")
         if mode == "new":
             self.new_note()
@@ -371,6 +426,7 @@ class MainWindow(QMainWindow):
         self.ai.shutdown()
         self._sweep_timer.stop()
         self.assets.cleaner.shutdown()
+        self._clear_opened()
         import sandbox
         sandbox.shutdown()
         self.store.close()

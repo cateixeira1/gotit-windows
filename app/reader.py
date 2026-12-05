@@ -99,13 +99,17 @@ def pdf_text(path, limit_pages: int = 50, name: str = "batch") -> str:
 class _Exchange:
     """Uma cópia do arquivo na pasta de troca, apagada no fim (com ou sem erro)."""
 
-    def __init__(self, source: Path | None, worker: sandbox.Worker):
+    def __init__(self, source, worker: sandbox.Worker, ext: str | None = None):
+        """`source`: caminho, ou uma função que grava o arquivo no caminho dado (com `ext`)."""
         level = worker.ensure_started()
         self.dir = sandbox.exchange_dir(level)
         tag = secrets.token_hex(8)
-        self.name = f"e-{tag}{(source.suffix.lower() if source else '')[:8]}" if source else None
+        ext = ext if ext is not None else (Path(source).suffix.lower() if source is not None and not callable(source) else "")
+        self.name = f"e-{tag}{ext[:8]}" if source is not None else None
         self.out = f"s-{tag}.mp4"
-        if source is not None:
+        if callable(source):                  # mídia do cofre: decifrada direto na pasta de troca
+            source(self.dir / self.name)
+        elif source is not None:
             shutil.copyfile(source, self.dir / self.name)
 
     def __enter__(self):
@@ -120,11 +124,11 @@ class _Exchange:
                     pass
 
 
-def media_info(path: Path, frame: bool = True) -> dict:
+def media_info(path, frame: bool = True, ext: str | None = None) -> dict:
     """{"duration", "video", "audio", "poster": (largura, altura, pixels RGB) ou None}."""
     w = sandbox.worker("batch")
     with sandbox.serialized(w):
-        with _Exchange(Path(path), w) as ex:
+        with _Exchange(path, w, ext) as ex:
             head, blobs = w.call("media_info", {"name": ex.name, "frame": bool(frame)}, timeout=MEDIA_INFO_TIMEOUT)
     info = {"duration": _num(head.get("duration", 0), 0, 1e7), "video": bool(head.get("video")),
             "audio": bool(head.get("audio")), "poster": None}
@@ -137,11 +141,11 @@ def media_info(path: Path, frame: bool = True) -> dict:
     return info
 
 
-def media_clean(path: Path, kind: str, dest_dir: Path, on_progress=None) -> tuple[Path, float]:
+def media_clean(path, kind: str, dest_dir: Path, on_progress=None, ext: str | None = None) -> tuple[Path, float]:
     """Reconverte o áudio ou vídeo no leitor isolado. Devolve (arquivo novo em dest_dir, duração)."""
     w = sandbox.worker("batch")
     with sandbox.serialized(w):
-        with _Exchange(Path(path), w) as ex:
+        with _Exchange(path, w, ext) as ex:
             head, _ = w.call("media_clean", {"name": ex.name, "out": ex.out, "kind": kind},
                              timeout=MEDIA_CLEAN_TIMEOUT, on_progress=on_progress)
             duration = _num(head.get("duration", 0), 0, 1e7)
@@ -158,12 +162,12 @@ def media_clean(path: Path, kind: str, dest_dir: Path, on_progress=None) -> tupl
     return target, duration
 
 
-def audio_pcm(path: Path, on_progress=None):
+def audio_pcm(path, on_progress=None, ext: str | None = None):
     """O áudio em 16 kHz mono float32 (numpy), decodificado no leitor isolado."""
     import numpy as np
     w = sandbox.worker("batch")
     with sandbox.serialized(w):
-        with _Exchange(Path(path), w) as ex:
+        with _Exchange(path, w, ext) as ex:
             head, blobs = w.call("audio_pcm", {"name": ex.name}, timeout=PCM_TIMEOUT, on_progress=on_progress)
     n = _num(head.get("samples"), 0, 6 * 3600 * 16000, int)
     if len(blobs) != 1 or len(blobs[0]) != n * 2:

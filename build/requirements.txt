@@ -5,6 +5,7 @@ pypdfium2>=4.30,<6               # páginas de PDF (leitor, PDF para anotar)
 pillow>=11
 pillow-heif>=0.18                # fotos HEIC do iPhone
 numpy>=1.26
+cryptography>=44                 # cofre: AES-256-GCM, HKDF e Argon2id (Argon2id chegou na 44)
 # Inteligência no computador (modelos baixados só quando a pessoa pede)
 litert-lm-api==0.19.2            # Gemma 4 E2B e EmbeddingGemma: o mesmo motor do Got It! para iPhone
 faster-whisper>=1.1,<2           # transcrição de áudio (Whisper)

@@ -1,5 +1,10 @@
 """Biblioteca do Got It!: notas e Teias (JSON no SQLite), pastas, Lixeira, busca (FTS5, sem
-acentos nem maiúsculas), ligações entre notas e mídias guardadas por SHA-256."""
+acentos nem maiúsculas), ligações entre notas e mídias guardadas por SHA-256.
+
+Com o cofre (0.4.0, vault.py), o conteúdo e o título das notas, o nome das pastas e as mídias ficam cifrados
+no disco; o índice de busca e as ligações entre notas passam a existir só na memória (tabelas temporárias
+do SQLite, que têm prioridade sobre as do arquivo) e são refeitos ao destrancar. As consultas leem títulos e
+nomes pela função pt(), que decifra (e devolve o texto como está quando não há cofre)."""
 
 from __future__ import annotations
 
@@ -14,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import model
+import vault as vault_mod
 
 SCHEMA_VERSION = 2
 SEARCH_INDEX_VERSION = 1
@@ -136,8 +142,40 @@ def _restored_document(r, rejected: list) -> dict | None:
     return doc
 
 
+class PlainFile:
+    """Mídia sem cofre, com a mesma interface de vault.SealedFile (leitura aos pedaços)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._f = open(path, "rb")
+        self.size = os.fstat(self._f.fileno()).st_size
+        self.meta = {"ext": path.suffix.lower()}
+
+    def read_at(self, offset: int, n: int) -> bytes:
+        self._f.seek(offset)
+        return self._f.read(max(0, min(n, self.size - offset)))
+
+    def read_all(self) -> bytes:
+        self._f.seek(0)
+        return self._f.read()
+
+    def copy_to(self, dest: Path) -> None:
+        self._f.seek(0)
+        with open(dest, "wb") as out:
+            shutil.copyfileobj(self._f, out, 1 << 20)
+
+    def close(self) -> None:
+        self._f.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
 class Store:
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, vault: "vault_mod.Vault | None" = None):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.assets_dir = self.data_dir / "assets"
@@ -151,7 +189,149 @@ class Store:
         self.db.execute("PRAGMA busy_timeout=5000")
         # o que é apagado é sobrescrito com zeros no arquivo (notas apagadas para sempre não ficam no banco)
         self.db.execute("PRAGMA secure_delete=ON")
+        self.vault = None
+        self._pt_cache: dict[bytes, str] = {}
+        self.db.create_function("pt", 4, self._pt_sql, deterministic=True)
         self._migrate()
+        if vault is not None:
+            self.attach_vault(vault)
+        elif vault_mod.Vault.exists(self.data_dir):
+            self.db.close()
+            raise vault_mod.VaultLocked()
+
+    # ------------------------------------------------------------------ cofre
+    @property
+    def sealed(self) -> bool:
+        return self.vault is not None
+
+    @property
+    def locked(self) -> bool:
+        return self.vault is not None and not self.vault.unlocked
+
+    def _enc(self, text: str, table: str, field: str, row_id: str):
+        if self.vault is None:
+            return text
+        return self.vault.seal_value(text, f"{table}/{field}/{row_id}")
+
+    def _dec(self, value, table: str, field: str, row_id: str) -> str:
+        if not isinstance(value, (bytes, bytearray, memoryview)):
+            return value
+        key = bytes(value)
+        hit = self._pt_cache.get(key)
+        if hit is not None:
+            return hit
+        if self.vault is None:
+            raise vault_mod.VaultLocked()
+        text = self.vault.open_value(key, f"{table}/{field}/{row_id}")
+        if len(self._pt_cache) > 50_000:
+            self._pt_cache.clear()
+        self._pt_cache[key] = text
+        return text
+
+    def _pt_sql(self, value, table, field, row_id):
+        try:
+            return self._dec(value, table, field, row_id)
+        except vault_mod.VaultError:
+            return ""
+
+    def _temp_index(self) -> None:
+        """Índice de busca e ligações só na memória (o cofre não deixa texto das notas no disco)."""
+        self.db.execute("PRAGMA temp_store=MEMORY")
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS temp.note_links(source TEXT NOT NULL, target TEXT NOT NULL,
+                PRIMARY KEY(source, target));
+            CREATE INDEX IF NOT EXISTS temp.mem_note_links_target ON note_links(target);
+            CREATE TABLE IF NOT EXISTS temp.search_rows(doc_id TEXT NOT NULL, row INTEGER NOT NULL PRIMARY KEY);
+            CREATE INDEX IF NOT EXISTS temp.mem_search_rows_doc ON search_rows(doc_id);
+            CREATE VIRTUAL TABLE IF NOT EXISTS temp.search USING fts5(
+                doc_id UNINDEXED, part UNINDEXED, title, body, tokenize="unicode61 remove_diacritics 2");
+        """)
+
+    def attach_vault(self, v: "vault_mod.Vault", progress=None) -> None:
+        """Liga o cofre (já destrancado): cifra o que ainda estiver aberto e refaz o índice na memória."""
+        if not v.unlocked:
+            raise vault_mod.VaultLocked()
+        self.vault = v
+        self._temp_index()
+        self.seal_everything(progress)
+        self.rebuild_index()
+
+    def lock(self) -> None:
+        """Tranca: a chave some da memória, junto com os títulos decifrados e o índice de busca."""
+        if self.vault is None:
+            return
+        self.vault.lock()
+        self._pt_cache.clear()
+        for t in ("search", "search_rows", "note_links"):
+            try:
+                self.db.execute(f"DELETE FROM temp.{t}")
+            except sqlite3.Error:
+                pass
+
+    def unlocked_again(self) -> None:
+        """Depois de destrancar (a mesma chave voltou): refaz o índice na memória."""
+        self.rebuild_index()
+
+    def seal_everything(self, progress=None) -> dict:
+        """
+        Passa a biblioteca para o cofre: mídias, conteúdo e título das notas, nomes das pastas, cópias
+        higienizadas e marcas de origem. Pode ser interrompido e retomado: só o que ainda está aberto é
+        cifrado. No fim, o banco é reescrito (VACUUM) para não sobrar texto das notas no espaço livre.
+        """
+        v = self.vault
+        stats = {"assets": 0, "notes": 0}
+        plain = [p for p in self.assets_dir.glob("*/*") if p.is_file() and ASSET_NAME.match(p.name)]
+        for i, p in enumerate(plain):
+            digest = ASSET_NAME.match(p.name).group(1)
+            dest = self._sealed_asset_file(digest)
+            if not dest.exists():
+                v.seal_file(p, dest, {"ext": p.suffix.lower()})
+            p.unlink()
+            stats["assets"] += 1
+            if progress:
+                progress(i + 1, len(plain))
+        changed = False
+        with self._tx():
+            for r in self.db.execute("SELECT id, title, json FROM documents WHERE typeof(json)='text' "
+                                     "OR typeof(title)='text'").fetchall():
+                self.db.execute("UPDATE documents SET title=?, json=? WHERE id=?",
+                                (self._enc(self._dec(r["title"], "documents", "title", r["id"]), "documents", "title", r["id"]),
+                                 self._enc(self._dec(r["json"], "documents", "json", r["id"]), "documents", "json", r["id"]),
+                                 r["id"]))
+                stats["notes"] += 1
+                changed = True
+            for r in self.db.execute("SELECT id, name FROM folders WHERE typeof(name)='text'").fetchall():
+                self.db.execute("UPDATE folders SET name=? WHERE id=?", (self._enc(r["name"], "folders", "name", r["id"]), r["id"]))
+                changed = True
+            for r in self.db.execute("SELECT * FROM clean_assets WHERE typeof(clean)='text' OR clean IS NULL "
+                                     "AND original GLOB '[0-9a-f]*'").fetchall():
+                if self._akey(r["original"]) == r["original"]:
+                    continue
+                self.db.execute("DELETE FROM clean_assets WHERE original=?", (r["original"],))
+                key = self._akey(r["original"])
+                clean = self._enc(r["clean"], "clean_assets", "clean", key) if r["clean"] else None
+                self.db.execute("INSERT OR REPLACE INTO clean_assets(original, clean, status, detail, at) VALUES(?,?,?,?,?)",
+                                (key, clean, r["status"], "", r["at"]))
+                changed = True
+            for r in self.db.execute("SELECT digest, zone FROM asset_zone WHERE typeof(zone)='text'").fetchall():
+                self.db.execute("DELETE FROM asset_zone WHERE digest=?", (r["digest"],))
+                key = self._akey(r["digest"])
+                self.db.execute("INSERT OR REPLACE INTO asset_zone(digest, zone) VALUES(?,?)",
+                                (key, self._enc(r["zone"], "asset_zone", "zone", key)))
+                changed = True
+            for t in ("search", "search_rows", "note_links"):
+                if self.db.execute(f"SELECT 1 FROM main.{t} LIMIT 1").fetchone():
+                    self.db.execute(f"DELETE FROM main.{t}")
+                    changed = True
+            self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('vault', ?)", (v.vault_id,))
+        if changed:
+            self.compact()
+        for name in ("semantic.sqlite", "semantic.sqlite-wal", "semantic.sqlite-shm"):
+            try:
+                (self.data_dir / name).unlink()           # o índice da busca por sentido é refeito, cifrado
+            except OSError:
+                pass
+        return stats
 
     # ------------------------------------------------------------------ esquema
     def _migrate(self) -> None:
@@ -220,14 +400,18 @@ class Store:
         with self._tx():
             self.db.execute(
                 "INSERT INTO documents(id, kind, title, created, updated, revision, json, folder_id) VALUES(?,?,?,?,?,?,?,?)",
-                (doc["id"], doc["kind"], doc["title"], doc["createdAt"], doc["updatedAt"], doc["revision"],
-                 json.dumps(doc, ensure_ascii=False), folder_id))
+                (doc["id"], doc["kind"], self._enc(doc["title"], "documents", "title", doc["id"]), doc["createdAt"],
+                 doc["updatedAt"], doc["revision"],
+                 self._enc(json.dumps(doc, ensure_ascii=False), "documents", "json", doc["id"]), folder_id))
             self._index(doc)
         return doc
 
     def load(self, doc_id: str) -> dict | None:
         row = self.db.execute("SELECT json FROM documents WHERE id=?", (doc_id,)).fetchone()
-        return model.normalize(json.loads(row["json"])) if row else None
+        return model.normalize(json.loads(self._dec(row["json"], "documents", "json", doc_id))) if row else None
+
+    def _doc_json(self, row) -> dict:
+        return json.loads(self._dec(row["json"], "documents", "json", row["id"]))
 
     def save(self, doc: dict, touch: bool = True) -> dict:
         """Grava a nota inteira e atualiza busca e ligações na mesma transação."""
@@ -235,15 +419,16 @@ class Store:
         if touch:
             doc["updatedAt"] = model.now_iso()
         doc["revision"] = int(doc.get("revision", 0)) + 1
-        payload = json.dumps(doc, ensure_ascii=False)
+        payload = self._enc(json.dumps(doc, ensure_ascii=False), "documents", "json", doc["id"])
+        title = self._enc(doc["title"], "documents", "title", doc["id"])
         with self._tx():
             cur = self.db.execute(
                 "UPDATE documents SET kind=?, title=?, updated=?, revision=?, json=? WHERE id=?",
-                (doc["kind"], doc["title"], doc["updatedAt"], doc["revision"], payload, doc["id"]))
+                (doc["kind"], title, doc["updatedAt"], doc["revision"], payload, doc["id"]))
             if cur.rowcount == 0:
                 self.db.execute(
                     "INSERT INTO documents(id, kind, title, created, updated, revision, json) VALUES(?,?,?,?,?,?,?)",
-                    (doc["id"], doc["kind"], doc["title"], doc["createdAt"], doc["updatedAt"], doc["revision"], payload))
+                    (doc["id"], doc["kind"], title, doc["createdAt"], doc["updatedAt"], doc["revision"], payload))
             self._index(doc)
         return doc
 
@@ -258,14 +443,14 @@ class Store:
 
     def info(self, doc_id: str) -> NoteInfo | None:
         row = self.db.execute(
-            "SELECT id, kind, title, created, updated, revision, folder_id, trashed_at FROM documents WHERE id=?",
+            "SELECT id, kind, pt(title,'documents','title',id) AS title, created, updated, revision, folder_id, trashed_at FROM documents WHERE id=?",
             (doc_id,)).fetchone()
         return NoteInfo(**dict(row)) if row else None
 
     def notes(self, kind: str | None = None, folder_id: str | None = "*", trashed: bool = False,
               limit: int | None = None) -> list[NoteInfo]:
         """Mais recentes primeiro (criação ou edição). ``folder_id="*"``: todas as pastas."""
-        sql = "SELECT id, kind, title, created, updated, revision, folder_id, trashed_at FROM documents WHERE "
+        sql = "SELECT id, kind, pt(title,'documents','title',id) AS title, created, updated, revision, folder_id, trashed_at FROM documents WHERE "
         sql += "trashed_at IS NOT NULL" if trashed else "trashed_at IS NULL"
         args: list = []
         if kind:
@@ -330,17 +515,17 @@ class Store:
     # ------------------------------------------------------------------ pastas
     def folders(self, parent_id: str | None = "*") -> list[Folder]:
         if parent_id == "*":
-            rows = self.db.execute("SELECT * FROM folders ORDER BY name COLLATE NOCASE")
+            rows = self.db.execute("SELECT id, parent_id, pt(name,'folders','name',id) AS name, created FROM folders ORDER BY 3 COLLATE NOCASE")
         elif parent_id is None:
-            rows = self.db.execute("SELECT * FROM folders WHERE parent_id IS NULL ORDER BY name COLLATE NOCASE")
+            rows = self.db.execute("SELECT id, parent_id, pt(name,'folders','name',id) AS name, created FROM folders WHERE parent_id IS NULL ORDER BY 3 COLLATE NOCASE")
         else:
-            rows = self.db.execute("SELECT * FROM folders WHERE parent_id=? ORDER BY name COLLATE NOCASE", (parent_id,))
+            rows = self.db.execute("SELECT id, parent_id, pt(name,'folders','name',id) AS name, created FROM folders WHERE parent_id=? ORDER BY 3 COLLATE NOCASE", (parent_id,))
         return [Folder(**dict(r)) for r in rows]
 
     def folder(self, folder_id: str | None) -> Folder | None:
         if not folder_id:
             return None
-        row = self.db.execute("SELECT * FROM folders WHERE id=?", (folder_id,)).fetchone()
+        row = self.db.execute("SELECT id, parent_id, pt(name,'folders','name',id) AS name, created FROM folders WHERE id=?", (folder_id,)).fetchone()
         return Folder(**dict(row)) if row else None
 
     def folder_path(self, folder_id: str | None) -> list[Folder]:
@@ -368,14 +553,15 @@ class Store:
         folder = Folder(model.new_id(), parent_id, name.strip() or self.generic_folder_name(), model.now_iso())
         with self._tx():
             self.db.execute("INSERT INTO folders(id, parent_id, name, created) VALUES(?,?,?,?)",
-                            (folder.id, folder.parent_id, folder.name, folder.created))
+                            (folder.id, folder.parent_id, self._enc(folder.name, "folders", "name", folder.id), folder.created))
             for doc_id in containing or []:
                 self.db.execute("UPDATE documents SET folder_id=? WHERE id=?", (folder.id, doc_id))
         return folder
 
     def rename_folder(self, folder_id: str, name: str) -> None:
         if name.strip():
-            self.db.execute("UPDATE folders SET name=? WHERE id=?", (name.strip(), folder_id))
+            self.db.execute("UPDATE folders SET name=? WHERE id=?",
+                            (self._enc(name.strip(), "folders", "name", folder_id), folder_id))
 
     def delete_folder(self, folder_id: str) -> None:
         """Nunca apaga notas: o conteúdo sobe para a pasta de cima."""
@@ -424,8 +610,8 @@ class Store:
             self.db.execute("DELETE FROM search")
             self.db.execute("DELETE FROM search_rows")
             self.db.execute("DELETE FROM note_links")
-            for r in self.db.execute("SELECT json FROM documents").fetchall():
-                self._index(model.normalize(json.loads(r["json"])))
+            for r in self.db.execute("SELECT id, json FROM documents").fetchall():
+                self._index(model.normalize(self._doc_json(r)))
             self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('search_index', ?)", (str(SEARCH_INDEX_VERSION),))
 
     @staticmethod
@@ -439,7 +625,7 @@ class Store:
         if not query:
             return []
         rows = self.db.execute(
-            """SELECT s.doc_id, s.part, snippet(search, -1, '[[', ']]', '…', 14) AS snip, d.title, d.kind, d.folder_id
+            """SELECT s.doc_id, s.part, snippet(search, -1, '[[', ']]', '…', 14) AS snip, pt(d.title,'documents','title',d.id) AS title, d.kind, d.folder_id
                FROM search s JOIN documents d ON d.id = s.doc_id
                WHERE search MATCH ? AND d.trashed_at IS NULL ORDER BY rank LIMIT ?""",
             (query, limit * 4)).fetchall()
@@ -463,30 +649,96 @@ class Store:
             return []
         query = " OR ".join(f'"{w}"*' for w in words)
         rows = self.db.execute(
-            """SELECT s.doc_id, s.part, snippet(search, -1, '[[', ']]', '…', 14) AS snip, d.title, d.kind, d.folder_id
+            """SELECT s.doc_id, s.part, snippet(search, -1, '[[', ']]', '…', 14) AS snip, pt(d.title,'documents','title',d.id) AS title, d.kind, d.folder_id
                FROM search s JOIN documents d ON d.id = s.doc_id
                WHERE search MATCH ? AND d.trashed_at IS NULL ORDER BY rank LIMIT ?""", (query, limit)).fetchall()
         return [SearchHit(r["doc_id"], r["title"], r["kind"], r["part"], r["snip"], 1, r["folder_id"]) for r in rows]
 
     def cited_by(self, doc_id: str) -> list[NoteInfo]:
         rows = self.db.execute(
-            """SELECT d.id, d.kind, d.title, d.created, d.updated, d.revision, d.folder_id, d.trashed_at
+            """SELECT d.id, d.kind, pt(d.title,'documents','title',d.id) AS title, d.created, d.updated, d.revision, d.folder_id, d.trashed_at
                FROM note_links l JOIN documents d ON d.id = l.source
                WHERE l.target=? AND d.trashed_at IS NULL ORDER BY d.updated DESC""", (doc_id.lower(),))
         return [NoteInfo(**dict(r)) for r in rows]
 
     # ------------------------------------------------------------------ mídias
-    def asset_path(self, digest: str) -> Path | None:
+    def _akey(self, digest: str) -> str:
+        """Chave de uma mídia nas tabelas e no disco: o SHA-256 sem cofre, um HMAC dele com o cofre."""
+        return self.vault.asset_name(digest) if self.vault is not None else digest
+
+    def _sealed_asset_file(self, digest: str) -> Path:
+        name = self.vault.asset_name(digest)
+        return self.assets_dir / name[:2] / (name + vault_mod.EXT)
+
+    def asset_path(self, digest: str | None) -> Path | None:
+        """O arquivo da mídia no disco (cifrado, com o cofre) ou None se ela não está na biblioteca. Para ler o
+        conteúdo, use asset_bytes, open_asset ou export_asset."""
+        if not digest or not ASSET_DIGEST.match(str(digest)):
+            return None
+        if self.vault is not None and self.vault.unlocked:
+            p = self._sealed_asset_file(digest)
+            if p.is_file():
+                return p
         folder = self.assets_dir / digest[:2]
         if not folder.is_dir():
             return None
         for p in folder.glob(digest + "*"):
-            return p
+            if ASSET_NAME.match(p.name):
+                return p
         return None
 
+    def open_asset(self, digest: str):
+        """Leitura aos pedaços (vault.SealedFile ou PlainFile), com .size, .read_at(), .read_all(), .copy_to()."""
+        if self.locked:
+            raise vault_mod.VaultLocked()
+        path = self.asset_path(digest)
+        if path is None:
+            raise FileNotFoundError(digest)
+        if path.suffix == vault_mod.EXT:
+            if self.vault is None:
+                raise vault_mod.VaultLocked()
+            return self.vault.open_file(path)
+        return PlainFile(path)
+
+    def asset_bytes(self, digest: str) -> bytes:
+        with self.open_asset(digest) as f:
+            return f.read_all()
+
+    def asset_ext(self, digest: str | None) -> str:
+        """Extensão original da mídia (".png", ".mp4"...)."""
+        path = self.asset_path(digest)
+        if path is None:
+            return ""
+        if path.suffix != vault_mod.EXT:
+            return path.suffix.lower()
+        with self.open_asset(digest) as f:
+            ext = f.meta.get("ext")
+        return ext.lower() if isinstance(ext, str) and len(ext) <= 8 else ""
+
+    def export_asset(self, digest: str, dest: Path) -> None:
+        """Grava o conteúdo da mídia (decifrado) em `dest`."""
+        dest = Path(dest)
+        tmp = dest.with_name(dest.name + ".part")
+        with self.open_asset(digest) as f:
+            f.copy_to(tmp)
+        os.replace(tmp, dest)
+
+    def _write_asset(self, digest: str, source, ext: str) -> None:
+        if self.vault is not None:
+            self.vault.seal_file(source, self._sealed_asset_file(digest), {"ext": ext})
+            return
+        dest = self.assets_dir / digest[:2] / (digest + ext)
+        dest.parent.mkdir(exist_ok=True)
+        tmp = dest.with_suffix(dest.suffix + ".tmp")
+        if isinstance(source, (bytes, bytearray, memoryview)):
+            tmp.write_bytes(source)
+        else:
+            shutil.copyfile(source, tmp)
+        os.replace(tmp, dest)
+
     def import_asset(self, source: Path | str, ext: str | None = None) -> str:
-        """Copia o arquivo para a biblioteca, lendo em blocos de 1 MB (vídeos grandes não vão
-        inteiros para a memória). Devolve o SHA-256."""
+        """Copia o arquivo para a biblioteca (cifrado, com o cofre), lendo em blocos de 1 MB (vídeos grandes
+        não vão inteiros para a memória). Devolve o SHA-256."""
         source = Path(source)
         h = hashlib.sha256()
         with open(source, "rb") as f:
@@ -495,23 +747,14 @@ class Store:
         digest = h.hexdigest()
         if self.asset_path(digest):
             return digest
-        ext = (ext or source.suffix or "").lower()
-        dest = self.assets_dir / digest[:2] / (digest + ext)
-        dest.parent.mkdir(exist_ok=True)
-        tmp = dest.with_suffix(dest.suffix + ".tmp")
-        shutil.copyfile(source, tmp)
-        os.replace(tmp, dest)
+        self._write_asset(digest, source, (ext or source.suffix or "").lower())
         return digest
 
     def import_bytes(self, data: bytes, ext: str) -> str:
         digest = hashlib.sha256(data).hexdigest()
         if self.asset_path(digest):
             return digest
-        dest = self.assets_dir / digest[:2] / (digest + ext.lower())
-        dest.parent.mkdir(exist_ok=True)
-        tmp = dest.with_suffix(dest.suffix + ".tmp")
-        tmp.write_bytes(data)
-        os.replace(tmp, dest)
+        self._write_asset(digest, data, ext.lower())
         return digest
 
     # ------------------------------------------------------------------ cópias higienizadas (0.3.0)
@@ -522,42 +765,56 @@ class Store:
         próprio Got It! gravou o arquivo), "unsafe" (derrubou o leitor), "failed" (não deu para ler)."""
         if not digest:
             return None
-        r = self.db.execute("SELECT status, clean FROM clean_assets WHERE original=?", (digest,)).fetchone()
-        return (r["status"], r["clean"]) if r else None
+        key = self._akey(digest)
+        r = self.db.execute("SELECT status, clean FROM clean_assets WHERE original=?", (key,)).fetchone()
+        if not r:
+            return None
+        clean = self._dec(r["clean"], "clean_assets", "clean", key) if r["clean"] is not None else None
+        return r["status"], clean
 
     def set_clean(self, original: str, status: str, clean: str | None = None, detail: str = "") -> None:
         if status not in self.CLEAN_STATES or not ASSET_DIGEST.match(original or ""):
             raise ValueError(status)
         if status == "self":
             clean = original
+        key = self._akey(original)
         self.db.execute("INSERT OR REPLACE INTO clean_assets(original, clean, status, detail, at) VALUES(?,?,?,?,?)",
-                        (original, clean, status, detail[:500], time.time()))
+                        (key, self._enc(clean, "clean_assets", "clean", key) if clean else None, status,
+                         "" if self.vault is not None else detail[:500], time.time()))
 
     def forget_clean(self, original: str) -> None:
-        self.db.execute("DELETE FROM clean_assets WHERE original=?", (original,))
+        self.db.execute("DELETE FROM clean_assets WHERE original=?", (self._akey(original),))
+
+    def clean_digest(self, digest: str | None) -> str | None:
+        """A mídia que a janela pode decodificar no lugar desta (a cópia higienizada), ou None se ainda não há."""
+        info = self.clean_info(digest)
+        if not info or info[0] not in ("ok", "self") or not info[1] or not self.asset_path(info[1]):
+            return None
+        return info[1]
 
     def clean_path(self, digest: str | None) -> Path | None:
-        """O arquivo que a janela pode abrir (decodificar) para esta mídia, ou None se ainda não há."""
-        info = self.clean_info(digest)
-        if not info or info[0] not in ("ok", "self") or not info[1]:
-            return None
-        return self.asset_path(info[1])
+        """O arquivo no disco da cópia higienizada (cifrado, com o cofre)."""
+        d = self.clean_digest(digest)
+        return self.asset_path(d) if d else None
 
     def set_zone(self, digest: str, zone: str | None) -> None:
         if zone:
-            self.db.execute("INSERT OR REPLACE INTO asset_zone(digest, zone) VALUES(?,?)", (digest, zone[:4000]))
+            key = self._akey(digest)
+            self.db.execute("INSERT OR REPLACE INTO asset_zone(digest, zone) VALUES(?,?)",
+                            (key, self._enc(zone[:4000], "asset_zone", "zone", key)))
 
     def zone(self, digest: str | None) -> str | None:
         if not digest:
             return None
-        r = self.db.execute("SELECT zone FROM asset_zone WHERE digest=?", (digest,)).fetchone()
-        return r["zone"] if r else None
+        key = self._akey(digest)
+        r = self.db.execute("SELECT zone FROM asset_zone WHERE digest=?", (key,)).fetchone()
+        return self._dec(r["zone"], "asset_zone", "zone", key) if r else None
 
     def used_assets(self) -> set[str]:
         """Mídias usadas por alguma nota (inclusive as da Lixeira)."""
         used: set[str] = set()
-        for r in self.db.execute("SELECT json FROM documents").fetchall():
-            used |= model.asset_hashes(json.loads(r["json"]))
+        for r in self.db.execute("SELECT id, json FROM documents").fetchall():
+            used |= model.asset_hashes(self._doc_json(r))
         return used
 
     def import_own_bytes(self, data: bytes, ext: str) -> str:
@@ -569,21 +826,23 @@ class Store:
 
     def collect_garbage(self, min_age_seconds: float = 24 * 3600) -> int:
         """Apaga mídias que nenhuma nota (nem as da Lixeira) usa e que têm mais de um dia."""
-        used: set[str] = set()
-        for r in self.db.execute("SELECT json FROM documents"):
-            used |= model.asset_hashes(json.loads(r["json"]))
+        if self.locked:
+            return 0
+        used = self.used_assets()
+        by_key = {self._akey(d): d for d in used}
         for r in self.db.execute("SELECT original, clean FROM clean_assets").fetchall():
-            if r["original"] in used:
-                if r["clean"]:
-                    used.add(r["clean"])          # a cópia higienizada vale enquanto o original estiver em uso
-            elif not self.asset_path(r["original"]):
+            if r["original"] in by_key:
+                if r["clean"] is not None:       # a cópia higienizada vale enquanto o original estiver em uso
+                    used.add(self._dec(r["clean"], "clean_assets", "clean", r["original"]))
+            elif not self._key_exists(r["original"]):
                 self.db.execute("DELETE FROM clean_assets WHERE original=?", (r["original"],))
                 self.db.execute("DELETE FROM asset_zone WHERE digest=?", (r["original"],))
+        keep = {self._akey(d) for d in used} | set(used)
         removed = 0
         now = time.time()
         for path in self.assets_dir.glob("*/*"):
-            digest = path.name.split(".")[0]
-            if digest in used or path.suffix == ".tmp" and now - path.stat().st_mtime < 3600:
+            name = path.name.split(".")[0]
+            if name in keep or path.suffix in (".tmp", ".part") and now - path.stat().st_mtime < 3600:
                 continue
             age = max(0.0, now - path.stat().st_mtime)      # relógio do disco pode estar uns ms à frente
             if age >= min_age_seconds:
@@ -593,6 +852,11 @@ class Store:
                 except OSError:
                     pass
         return removed
+
+    def _key_exists(self, key: str) -> bool:
+        """Ainda há arquivo para esta chave de mídia (SHA-256 sem cofre, HMAC com cofre)?"""
+        sub = self.assets_dir / key[:2]
+        return sub.is_dir() and any(sub.glob(key + "*"))
 
     # ------------------------------------------------------------------ cópia de segurança
     def backup_to(self, folder: Path) -> Path:
@@ -604,10 +868,13 @@ class Store:
         with target:
             self.db.backup(target)
         target.close()
-        shutil.copytree(self.assets_dir, dest / "assets", dirs_exist_ok=True)
+        shutil.copytree(self.assets_dir, dest / "assets", dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("*.part", "*.tmp"))
+        if self.vault is not None:          # cópia cifrada: leva o arquivo de chaves (a senha continua valendo)
+            shutil.copyfile(self.vault.keyfile, dest / vault_mod.KEYFILE_NAME)
         return dest
 
-    def restore_from(self, folder: Path) -> int:
+    def restore_from(self, folder: Path, unlock=None) -> int:
         """Traz as notas de uma cópia de segurança sem duplicar: notas que já existem ficam com a
         versão mais nova.
 
@@ -616,13 +883,37 @@ class Store:
         passar na conferência do SQLite; cada nota precisa ter o formato do Got It!, dentro dos limites, e o
         texto passa pelas mesmas limpezas do colar (safehtml); cada mídia só entra se o conteúdo bater com o
         SHA-256 do nome, com extensão conhecida, sem atalhos nem pontos de montagem. O que for recusado fica
-        em ``self.restore_rejected`` (para o aviso na tela)."""
+        em ``self.restore_rejected`` (para o aviso na tela).
+
+        Cópia cifrada (feita com o cofre): ``unlock(cofre_da_copia)`` pede a senha ou a chave de recuperação
+        daquele cofre e devolve True se destrancou. Sem isso, a cópia é recusada."""
         import safehtml
         folder = Path(folder)
         self.restore_rejected: list[str] = []
         src_db = folder / "gotit.sqlite"
         if not src_db.exists():
             raise FileNotFoundError("Esta pasta não tem uma cópia do Got It!")
+        src_vault = None
+        keyfile = folder / vault_mod.KEYFILE_NAME
+        if keyfile.exists():
+            if not _plain_file(keyfile):
+                raise RestoreError("O arquivo de chaves da cópia não é um arquivo comum.")
+            try:
+                src_vault = vault_mod.Vault.load(keyfile)
+            except vault_mod.VaultError as exc:
+                raise RestoreError(str(exc)) from exc
+            if self.vault is not None and self.vault.unlocked and src_vault.vault_id == self.vault.vault_id:
+                src_vault = self.vault                     # cópia deste mesmo cofre: a chave já está aberta
+            elif unlock is None or not unlock(src_vault):
+                raise RestoreError("Esta cópia está cifrada e não foi destrancada.")
+        self._restore_vault = src_vault
+
+        def sdec(value, table, field, row_id):
+            if isinstance(value, (bytes, bytearray)):
+                if src_vault is None:
+                    raise vault_mod.VaultDamaged()
+                return src_vault.open_value(bytes(value), f"{table}/{field}/{row_id}")
+            return value
         if not _plain_file(src_db) or src_db.stat().st_size > RESTORE_LIMITS["db_bytes"]:
             raise RestoreError("O arquivo da cópia (gotit.sqlite) não é um arquivo comum ou é grande demais.")
         try:
@@ -642,12 +933,24 @@ class Store:
                 raise RestoreError("A cópia está danificada (o SQLite recusou o arquivo).")
             if len(folders_src) > RESTORE_LIMITS["folders"] or n_docs > RESTORE_LIMITS["notes"]:
                 raise RestoreError("A cópia tem pastas ou notas demais para ser de um Got It!.")
+            try:
+                folders_src = [{"id": f["id"], "parent_id": f["parent_id"], "created": f["created"],
+                                "name": sdec(f["name"], "folders", "name", f["id"])} for f in folders_src]
+            except vault_mod.VaultError:
+                raise RestoreError("A cópia está danificada (nomes de pastas não conferem com o cofre).") from None
             folders = self._restore_folders(folders_src)
             count = 0
             wanted_assets: set[str] = set()
             rows = src.execute("SELECT id, kind, title, created, updated, revision, json, folder_id, trashed_at "
                                "FROM documents")
             for r in rows:
+                try:
+                    r = dict(r)
+                    r["title"] = sdec(r["title"], "documents", "title", r["id"])
+                    r["json"] = sdec(r["json"], "documents", "json", r["id"])
+                except (vault_mod.VaultError, TypeError):
+                    self.restore_rejected.append(f"nota {str(r['id'])[:40]!r}")
+                    continue
                 doc = _restored_document(r, self.restore_rejected)
                 if doc is None:
                     continue
@@ -662,8 +965,9 @@ class Store:
                     self.db.execute("DELETE FROM documents WHERE id=?", (doc["id"],))
                     self.db.execute(
                         "INSERT INTO documents(id, kind, title, created, updated, revision, json, folder_id, trashed_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (doc["id"], doc["kind"], doc["title"], r["created"], r["updated"], int(r["revision"] or 0),
-                         json.dumps(doc, ensure_ascii=False), folder_id, trashed))
+                        (doc["id"], doc["kind"], self._enc(doc["title"], "documents", "title", doc["id"]), r["created"],
+                         r["updated"], int(r["revision"] or 0),
+                         self._enc(json.dumps(doc, ensure_ascii=False), "documents", "json", doc["id"]), folder_id, trashed))
                     self._index(model.normalize(doc))
                 count += 1
         finally:
@@ -683,7 +987,7 @@ class Store:
         for fid, (_, name, created) in valid.items():
             if fid not in mine:
                 self.db.execute("INSERT INTO folders(id, parent_id, name, created) VALUES(?,?,?,?)",
-                                (fid, None, name, created))
+                                (fid, None, self._enc(name, "folders", "name", fid), created))
         known = mine | set(valid)
         for fid, (parent, _, _) in valid.items():
             if parent not in known:
@@ -703,44 +1007,62 @@ class Store:
     def _restore_assets(self, src_dir: Path, wanted: set[str]) -> None:
         if not src_dir.is_dir() or not _plain_dir(src_dir):
             return
+        src_vault = getattr(self, "_restore_vault", None)
         total = 0
         for digest in sorted(wanted):
             if not ASSET_DIGEST.match(digest) or self.asset_path(digest):
                 continue
-            sub = src_dir / digest[:2]
-            if not sub.is_dir() or not _plain_dir(sub):
-                continue
-            found = None
-            with os.scandir(sub) as it:
-                for entry in it:
-                    m = ASSET_NAME.match(entry.name)
-                    if m and m.group(1) == digest:
-                        found = Path(entry.path)
-                        break
+            found, ext = self._backup_asset(src_dir, digest, src_vault)
             if found is None:
                 continue
-            ext = (ASSET_NAME.match(found.name).group(2) or "").lower()
             size = found.stat().st_size if _plain_file(found) else -1
             if ext not in ASSET_EXTENSIONS or size < 0 or size > RESTORE_LIMITS["asset_bytes"] \
                     or total + size > RESTORE_LIMITS["assets_total_bytes"]:
                 self.restore_rejected.append(f"mídia {found.name}")
                 continue
-            dest = self.assets_dir / digest[:2] / (digest + ext)
-            dest.parent.mkdir(exist_ok=True)
-            tmp = dest.with_suffix(dest.suffix + ".tmp")
+            tmp = self.data_dir / "tmp" / f"restaurar-{digest[:16]}.part"
+            tmp.parent.mkdir(exist_ok=True)
             h = hashlib.sha256()
             try:
-                with open(found, "rb") as fin, open(tmp, "wb") as fout:
-                    for chunk in iter(lambda: fin.read(1 << 20), b""):
+                if found.suffix == vault_mod.EXT:
+                    with src_vault.open_file(found) as fin:
+                        fin.copy_to(tmp)
+                else:
+                    shutil.copyfile(found, tmp)
+                with open(tmp, "rb") as f:
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
                         h.update(chunk)
-                        fout.write(chunk)
                 if h.hexdigest() != digest:
                     raise ValueError("conteúdo diferente do nome")
-                os.replace(tmp, dest)
+                self._write_asset(digest, tmp, ext)
                 total += size
-            except (OSError, ValueError):
-                tmp.unlink(missing_ok=True)
+            except (OSError, ValueError, vault_mod.VaultError):
                 self.restore_rejected.append(f"mídia {found.name}")
+            finally:
+                tmp.unlink(missing_ok=True)
+
+    @staticmethod
+    def _backup_asset(src_dir: Path, digest: str, src_vault) -> tuple[Path | None, str]:
+        """O arquivo de uma mídia na pasta da cópia: pelo SHA-256 (cópia aberta) ou pelo nome no cofre."""
+        if src_vault is not None:
+            name = src_vault.asset_name(digest)
+            p = src_dir / name[:2] / (name + vault_mod.EXT)
+            if _plain_file(p):
+                try:
+                    with src_vault.open_file(p) as f:
+                        ext = f.meta.get("ext")
+                except vault_mod.VaultError:
+                    return p, "?"
+                return p, ext.lower() if isinstance(ext, str) else "?"
+        sub = src_dir / digest[:2]
+        if not sub.is_dir() or not _plain_dir(sub):
+            return None, ""
+        with os.scandir(sub) as it:
+            for entry in it:
+                m = ASSET_NAME.match(entry.name)
+                if m and m.group(1) == digest:
+                    return Path(entry.path), (m.group(2) or "").lower()
+        return None, ""
 
     def ensure_index(self) -> None:
         row = self.db.execute("SELECT value FROM meta WHERE key='search_index'").fetchone()

@@ -14,8 +14,9 @@ seguranca-1.17.0 de prumo-pdf-windows), adaptada à janela do Got It!:
 - "Esconder o Got It! em capturas de tela" (SetWindowDisplayAffinity com WDA_EXCLUDEFROMCAPTURE, Windows 10
   2004 ou mais novo): a janela sai preta em capturas, gravações e reuniões por vídeo.
 
-Nesta etapa a trava é só da tela: as notas continuam legíveis no disco para quem tiver acesso à pasta. O
-cofre (etapa 3) troca o resumo da senha por uma chave que cifra as notas, e trancar passa a apagar a chave.
+Com o cofre (0.4.0, vault.py), a senha deixa de ter resumo guardado: ela destranca a chave que cifra as
+notas, e travar apaga a chave da memória (a janela fecha a nota e esquece títulos, imagens e o índice de
+busca). Sem o cofre, a trava continua só da tela.
 """
 
 from __future__ import annotations
@@ -237,14 +238,31 @@ class AppLock(QObject):
 
     # ------------------------------------------------------------------ estado
     @property
+    def sealed(self) -> bool:
+        return bool(getattr(self.window, "store", None) is not None and self.window.store.sealed)
+
+    @property
     def enabled(self) -> bool:
-        return bool(self.settings.value(K_HASH, "") or "")
+        return self.sealed or bool(self.settings.value(K_HASH, "") or "")
 
     @property
     def is_locked(self) -> bool:
         return self.overlay.isVisible()
 
     def verify(self, password: str) -> bool:
+        if self.sealed:
+            v = self.window.store.vault
+            if v.unlocked:                        # conferência com o cofre aberto (Ajustes): numa cópia
+                import vault
+                test = vault.Vault.load(v.keyfile)
+                ok = test.unlock_password(password)
+                test.lock()
+                return ok
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                return v.unlock_password(password)          # destranca a chave das notas
+            finally:
+                QApplication.restoreOverrideCursor()
         return verify_password(password, self.settings.value(K_HASH, "") or "")
 
     def set_password(self, password: str | None) -> None:
@@ -310,8 +328,12 @@ class AppLock(QObject):
             s.setEnabled(False)
         self._idle.stop()
         self.overlay.show_lock()
+        if self.sealed:
+            self.window.vault_locked()            # a chave sai da memória, junto com o que foi decifrado
 
     def _after_unlock(self) -> None:
+        if self.sealed:
+            self.window.vault_unlocked()
         for c in self._hidden:
             c.show()
         self._hidden = []
@@ -349,6 +371,14 @@ class AppLock(QObject):
         return False
 
     def forgot(self) -> None:
+        if self.sealed:
+            import vault_ui
+            if vault_ui.recovery_unlock(self.window, self.window.store.vault):
+                self.settings.setValue(K_FAILS, 0)
+                self.settings.setValue(K_WAIT, 0)
+                self.overlay.hide()
+                self.overlay.unlocked.emit()
+            return
         QMessageBox.information(
             self.window, "Esqueceu a senha do Got It?",
             "Por segurança, não há como ver a senha. Dá para desfazer o bloqueio apagando a senha dos ajustes do "
@@ -408,7 +438,9 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
     create = QPushButton("Criar senha…")
     change = QPushButton("Mudar senha…")
     remove = QPushButton("Remover senha…")
-    for b in (create, change, remove):
+    seal = QPushButton("Ligar o cofre…")
+    recovery = QPushButton("Nova chave de recuperação…")
+    for b in (seal, create, change, remove, recovery):
         row.addWidget(b)
     row.addStretch()
     idle = QComboBox()
@@ -423,21 +455,32 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
     hide.toggled.connect(lock.set_hide_from_capture)
     hide_note = QLabel("Ligado, a janela aparece preta em capturas de tela, gravações e reuniões por vídeo, inclusive "
                        "para programas que tiram fotos da tela escondidos.")
-    note = QLabel("A senha bloqueia a tela do Got It!. As notas ainda ficam no disco sem cifra: quem tiver acesso à "
-                  "pasta da biblioteca (outro programa da sua conta, ou o disco ligado em outro computador) consegue "
-                  "lê-las. O cofre, numa próxima versão, vai cifrar as notas com esta senha.")
+    note = QLabel("")
     for lab in (hide_note, note):
         lab.setWordWrap(True)
         lab.setStyleSheet(f"color: {theme.MUTED};")
 
     def refresh():
         on = lock.enabled
-        status.setText(f"Senha para abrir o Got It!: ligada. Ele pede a senha ao abrir, depois do tempo sem uso "
-                       f"escolhido e quando o Windows é bloqueado ({SHORTCUT} bloqueia na hora)." if on else
-                       "Senha para abrir o Got It!: desligada. Qualquer pessoa diante deste computador abre as notas.")
+        sealed = lock.sealed
+        if sealed:
+            status.setText(f"Cofre ligado: as notas e as mídias estão cifradas no disco. O Got It! pede a senha ao "
+                           f"abrir, depois do tempo sem uso escolhido e quando o Windows é bloqueado ({SHORTCUT} "
+                           "tranca na hora); trancado, a chave sai da memória.")
+            note.setText("Esqueceu a senha? Na tela de senha, use “Usar a chave de recuperação”. Sem a senha e sem a "
+                         "chave, as notas não podem ser abertas por ninguém.")
+        else:
+            status.setText(f"Senha para abrir o Got It!: ligada. Ele pede a senha ao abrir, depois do tempo sem uso "
+                           f"escolhido e quando o Windows é bloqueado ({SHORTCUT} bloqueia na hora)." if on else
+                           "Senha para abrir o Got It!: desligada. Qualquer pessoa diante deste computador abre as notas.")
+            note.setText("Sem o cofre, as notas ficam no disco sem cifra: quem tiver acesso à pasta da biblioteca (outro "
+                         "programa da sua conta, ou o disco ligado em outro computador) consegue lê-las. Ligue o cofre "
+                         "para cifrá-las com a senha.")
+        seal.setVisible(not sealed)
+        recovery.setVisible(sealed)
         create.setVisible(not on)
         change.setVisible(on)
-        remove.setVisible(on)
+        remove.setVisible(on and not sealed)
         idle.setEnabled(on)
 
     def ask_new(title: str) -> str | None:
@@ -450,6 +493,7 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
             return False
         result = lock.try_unlock(text)
         if result is True:
+            dialog._last_password = text
             return True
         QMessageBox.warning(dialog, title, result if isinstance(result, str) else "Senha atual incorreta.")
         return False
@@ -460,7 +504,29 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
             lock.set_password(pw)
             refresh()
 
+    def do_seal():
+        import vault_ui
+        if lock.enabled:
+            if not ask_current("Ligar o cofre"):
+                return
+            text = getattr(dialog, "_last_password", None)
+        else:
+            text = vault_ui.ask_new_password(dialog, "Senha do cofre",
+                                             "Esta senha abre o Got It! e cifra as notas. Guarde-a bem.")
+        if text:
+            dialog._last_password = None
+            vault_ui.enable_vault(lock.window, text)
+        refresh()
+
+    def do_recovery():
+        import vault_ui
+        vault_ui.new_recovery(dialog, lock.window.store.vault)
+
     def do_change():
+        if lock.sealed:
+            import vault_ui
+            vault_ui.change_password(dialog, lock.window.store.vault)
+            return
         if ask_current("Mudar senha"):
             pw = ask_new("Nova senha do Got It!")
             if pw:
@@ -472,6 +538,8 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
             lock.set_password(None)
         refresh()
 
+    seal.clicked.connect(do_seal)
+    recovery.clicked.connect(do_recovery)
     create.clicked.connect(do_create)
     change.clicked.connect(do_change)
     remove.clicked.connect(do_remove)

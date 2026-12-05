@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QIODevice, QObject, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSlider, QVBoxLayout,
                                QWidget, QToolButton)
@@ -22,6 +22,58 @@ try:
     HAVE_MULTIMEDIA = True
 except Exception:   # pragma: no cover - sem o módulo, áudio e vídeo ficam só como arquivos
     HAVE_MULTIMEDIA = False
+
+
+class AssetDevice(QIODevice):
+    """
+    Uma mídia da biblioteca lida aos pedaços para o tocador (0.4.0): com o cofre, o vídeo e o áudio são
+    decifrados bloco a bloco na memória, sem cópia aberta no disco.
+    """
+
+    def __init__(self, reader, parent=None):
+        super().__init__(parent)
+        self.reader = reader
+
+    def isSequential(self):  # noqa: N802 - nome do Qt
+        return False
+
+    def size(self):
+        return self.reader.size
+
+    def readData(self, maxlen):  # noqa: N802 - nome do Qt
+        try:
+            return self.reader.read_at(self.pos(), maxlen)
+        except Exception:  # noqa: BLE001 - cofre trancado ou arquivo alterado: fim do arquivo
+            return b""
+
+    def writeData(self, data):  # noqa: N802 - nome do Qt
+        return -1
+
+    def close(self):
+        super().close()
+        try:
+            self.reader.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def set_asset_source(player, store, digest: str, holder) -> None:
+    """Põe a mídia no tocador: o arquivo direto, sem cofre; pelo AssetDevice, com o cofre."""
+    old = getattr(holder, "_asset_device", None)
+    path = store.asset_path(digest)
+    if path is not None and path.suffix != ".gotitc":
+        player.setSource(QUrl.fromLocalFile(str(path)))
+        dev = None
+    else:
+        reader = store.open_asset(digest)
+        dev = AssetDevice(reader, holder)
+        dev.open(QIODevice.OpenModeFlag.ReadOnly)
+        ext = (reader.meta.get("ext") or ".mp4") if isinstance(reader.meta.get("ext"), str) else ".mp4"
+        player.setSourceDevice(dev, QUrl("midia" + ext))
+    holder._asset_device = dev
+    if old is not None:
+        old.close()
+        old.deleteLater()
 
 
 def fmt_time(seconds: float) -> str:
@@ -103,13 +155,13 @@ class AudioController(QObject):
             return
         old = self.item
         self.stop()
-        path = self.editor.playable_path(item, "áudio")        # a cópia reconvertida no leitor isolado
-        if not path:
+        digest = self.editor.playable_digest(item, "áudio")      # a cópia reconvertida no leitor isolado
+        if not digest:
             return
         self.item = item
         self._pos = 0.0
         self._dur = float(item.data_state.get("duration") or 0)
-        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        set_asset_source(self.player, self.editor.store, digest, self)
         self.player.play()
         self.timer.start()
         if old is not None:
@@ -315,7 +367,7 @@ def clean_recordings(store) -> int:
 
 
 class VideoDialog(QDialog):
-    def __init__(self, path: Path, title: str, parent=None):
+    def __init__(self, store, digest: str, title: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title or "Vídeo")
         self.resize(960, 600)
@@ -344,7 +396,7 @@ class VideoDialog(QDialog):
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
         self.player.setVideoOutput(self.video)
-        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        set_asset_source(self.player, store, digest, self)
         self.player.durationChanged.connect(lambda d: self.slider.setRange(0, d))
         self.player.positionChanged.connect(self._pos)
         self.slider.sliderMoved.connect(self.player.setPosition)

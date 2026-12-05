@@ -647,7 +647,7 @@ class PdfViewer(QDialog):
     """Leitor simples: todas as páginas, com zoom; dá para anotar o PDF na nota."""
     annotate = Signal()
 
-    def __init__(self, assets, digest: str, title: str, path, parent=None):
+    def __init__(self, assets, digest: str, title: str, open_external, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title or "PDF")
         self.resize(900, 820)
@@ -675,9 +675,7 @@ class PdfViewer(QDialog):
         out.clicked.connect(lambda: self._zoom(0.8))
         inn.clicked.connect(lambda: self._zoom(1.25))
         ann.clicked.connect(lambda: (self.annotate.emit(), self.accept()))
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        ext.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))))
+        ext.clicked.connect(open_external)
         self._render()
 
     def _zoom(self, f):

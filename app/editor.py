@@ -1383,8 +1383,10 @@ class Editor(QWidget):
         zone = winzone.read_zone(path)
         if zone:
             self.store.set_zone(digest, zone)
-            # a cópia da biblioteca também leva a marca: "Abrir no leitor de PDF do Windows" abre no modo protegido
-            winzone.write_zone(self.store.asset_path(digest), zone)
+            if not self.store.sealed:
+                # a cópia aberta da biblioteca também leva a marca: "Abrir no leitor de PDF do Windows" abre no
+                # modo protegido (com o cofre, o PDF aberto fora é uma cópia temporária, que recebe a marca lá)
+                winzone.write_zone(self.store.asset_path(digest), zone)
         return digest
 
     def _unsafe_toast(self, name: str, state: str | None) -> None:
@@ -1842,11 +1844,36 @@ class Editor(QWidget):
         if not path:
             self.toast("O arquivo deste PDF não foi encontrado.")
             return
-        dlg = dialogs.PdfViewer(self.assets, digest, item.data_state.get("caption") or "PDF", path, self)
+        dlg = dialogs.PdfViewer(self.assets, digest, item.data_state.get("caption") or "PDF",
+                                lambda: self.open_externally(digest, item.data_state.get("caption") or "PDF"), self)
         dlg.annotate.connect(lambda: self.annotate_pdf(digest, item.data_state.get("caption") or "PDF"))
         dlg.exec()
 
-    def playable_path(self, item, what: str = "vídeo") -> Path | None:
+    def open_externally(self, digest: str, caption: str) -> None:
+        """
+        Abre a mídia no programa do Windows. Sem o cofre, o próprio arquivo da biblioteca. Com o cofre, uma
+        cópia decifrada (com a marca de origem) em dados\tmp\abertos, apagada ao trancar e ao abrir o app:
+        o programa de fora não lê o cofre.
+        """
+        from PySide6.QtGui import QDesktopServices
+        path = self.store.asset_path(digest)
+        if path is None:
+            return
+        if self.store.sealed:
+            import winzone
+            folder = self.store.data_dir / "tmp" / "abertos"
+            folder.mkdir(parents=True, exist_ok=True)
+            name = re.sub(r'[\\/:*?"<>|]+', "-", caption).strip() or "arquivo"
+            path = folder / (name + self.store.asset_ext(digest))
+            try:
+                self.store.export_asset(digest, path)
+            except OSError:
+                self.toast("Este arquivo já está aberto em outro programa.")
+                return
+            winzone.write_zone(path, self.store.zone(digest))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def playable_digest(self, item, what: str = "vídeo") -> str | None:
         """A cópia reconvertida pelo leitor isolado (0.3.0). Enquanto ela não fica pronta, avisa e pede."""
         digest = item.data_state.get("asset")
         if not self.store.asset_path(digest):
@@ -1854,7 +1881,7 @@ class Editor(QWidget):
             return None
         state = self.assets.cleaner.state(digest)
         if state == "ok":
-            return self.store.clean_path(digest)
+            return self.store.clean_digest(digest)
         if state == "pending":
             self.assets.cleaner.request(digest, first=True)
             self._waiting_media.add(digest)
@@ -1873,11 +1900,11 @@ class Editor(QWidget):
                 self._unsafe_toast("Este arquivo", state)
 
     def open_video(self, item) -> None:
-        path = self.playable_path(item, "vídeo")
-        if not path:
+        digest = self.playable_digest(item, "vídeo")
+        if not digest:
             return
         self.media.stop()
-        VideoDialog(path, item.data_state.get("caption") or "Vídeo", self).exec()
+        VideoDialog(self.store, digest, item.data_state.get("caption") or "Vídeo", self).exec()
 
     def open_note(self, doc_id: str) -> None:
         self.save_now()
@@ -1887,13 +1914,11 @@ class Editor(QWidget):
         path = self.store.asset_path(item.data_state.get("asset"))
         if not path:
             return
-        name = (item.data_state.get("caption") or "arquivo") + path.suffix
+        name = (item.data_state.get("caption") or "arquivo") + self.store.asset_ext(item.data_state.get("asset"))
         dest, _ = QFileDialog.getSaveFileName(self, title, str(Path(self._last_dir()) / name), filt)
         if dest:
-            import shutil
-
             import winzone
-            shutil.copyfile(path, dest)
+            self.store.export_asset(item.data_state.get("asset"), Path(dest))      # decifrado, com o cofre
             winzone.write_zone(dest, self.store.zone(item.data_state.get("asset")))    # G12
 
     # ================================================================== menus
