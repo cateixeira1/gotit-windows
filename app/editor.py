@@ -3101,7 +3101,9 @@ class Editor(QWidget):
         self._paint_pages(painter, rect, writer.newPage)
         painter.end()
         import winzone
-        winzone.write_zone(dest, winzone.strongest(self.store.zone(d) for d in model.asset_hashes(self.doc)))
+        used = set(model.asset_hashes(self.doc))           # o documento salvo e o que está na tela agora
+        used |= {it.data_state.get(k) for it in sc.items_by_id.values() for k in ("asset", "poster", "original")}
+        winzone.write_zone(dest, winzone.strongest(self.store.zone(d) for d in used if d))
 
     def print_note(self) -> None:
         if self.scene is None:
