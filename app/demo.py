@@ -83,8 +83,8 @@ def build(folder: Path, keep: bool = False) -> Path:
     plain = QTextDocument()
     plain.setHtml(STORY)
     doc["story"] = {"html": STORY, "text": plain.toPlainText()}
-    img = store.import_bytes(_png(640, 400), ".png")
-    audio = store.import_bytes(_wav(), ".wav")
+    img = store.import_own_bytes(_png(640, 400), ".png")
+    audio = store.import_own_bytes(_wav(), ".wav")
     rect_id, ell_id = model.new_id(), model.new_id()
     doc["blocks"] = [
         {"id": model.new_id(), "kind": "sticky", "pageID": pid, "frame": {"x": 330, "y": 468, "width": 180, "height": 180},

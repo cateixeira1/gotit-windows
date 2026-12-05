@@ -11,6 +11,14 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.3.0 (segurança, etapa 2)
+- **Leitor isolado**: imagens, PDFs, áudios e vídeos que entram numa nota são lidos num processo à parte, preso numa caixa de areia do Windows (AppContainer), sem acesso às notas, aos seus arquivos, à internet e sem poder abrir programas. Um arquivo preparado para atacar um leitor de imagem, de PDF ou de vídeo fica preso lá dentro.
+- **Cópia segura de cada mídia**: o Got It! mostra uma cópia refeita pelo leitor isolado (a imagem é redesenhada do zero, sem os metadados escondidos; o áudio e o vídeo são reconvertidos para AAC e H.264). O original fica guardado e é o que sai em "Salvar como".
+- **Vídeos e áudios**: a cópia é feita em segundo plano logo depois de inserir. Se você tentar tocar antes, o Got It! avisa e toca assim que ficar pronta. Mídias de notas antigas são preparadas aos poucos, na primeira vez que aparecem.
+- **Arquivo que derruba o leitor** fica bloqueado: a nota mostra "bloqueado" no lugar dele e o Got It! segue funcionando.
+- **PDF**: as páginas são desenhadas no leitor isolado; a transcrição de áudio também lê o arquivo lá.
+- **Marca "baixado da internet"**: o Got It! guarda a marca do arquivo original e a devolve no "Salvar como", no PDF exportado e ao abrir o PDF no leitor do Windows (que então abre no modo protegido).
+
 ### Novidades da 0.2.1
 - **Tabela colada** do Word, do Excel ou de uma página vira tabela de verdade, com as linhas e cada informação na sua célula (antes chegava sem as linhas, parecendo texto solto). Texto de planilha colado (separado por tabulação) também vira tabela.
 - **Selecionar dentro de uma tabela**: arrastar dentro das células seleciona o texto, como no Word. Para mover a tabela, arraste pela borda de fora (o cursor vira uma cruz) ou selecione o texto e arraste a seleção, que leva a tabela inteira.

@@ -55,6 +55,9 @@ jobs:
         run: |
           $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
           & uv pip install --python .venv\Scripts\python.exe "pytest==9.2.0" "pytest-timeout==2.4.0" | Out-Null
+          # O leitor isolado (0.3.0) roda num AppContainer, que só lê pastas liberadas para ele. Na versão
+          # montada a pasta do programa é liberada sozinha; aqui os testes usam o Python solto: libera as pastas dele.
+          & .venv\Scripts\python.exe build\sandbox_grant.py
           $ErrorActionPreference = "Continue"
           & .venv\Scripts\python.exe -m pytest -v -p no:cacheprovider --timeout=300 tests *>&1 | Tee-Object -FilePath "$env:OUT\logs\tests.log"
           exit $LASTEXITCODE
@@ -88,6 +91,9 @@ jobs:
           if ($r.checks.data_dir -like "*dados-de-outra-pessoa*") { $fail += "GOTIT_DATA foi aceita" }
           if ($r.checks.hardening.qt_vars_removed -notcontains "QT_QPA_PLATFORM_PLUGIN_PATH") { $fail += "variável do Qt não foi apagada" }
           if ($r.checks.hardening.dll_search_restricted -ne $true) { $fail += "busca de DLLs não restrita" }
+          # leitor isolado (0.3.0): no AppContainer, sem ler arquivos do usuário, gravar, rede nem processos
+          if ($r.checks.sandbox.level -ne "appcontainer") { $fail += "leitor isolado fora do AppContainer ($($r.checks.sandbox.level))" }
+          if ($r.checks.sandbox.isolated -ne $true) { $fail += "leitor isolado sem isolamento" }
           # relatório fora da pasta temporária: recusado
           $outside = Join-Path $env:GITHUB_WORKSPACE "relatorio-fora.json"
           $p = Start-Process -FilePath "dist\GotIt\GotIt.exe" -ArgumentList "--self-test", "`"$outside`"" -PassThru

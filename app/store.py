@@ -15,7 +15,7 @@ from pathlib import Path
 
 import model
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SEARCH_INDEX_VERSION = 1
 
 
@@ -181,6 +181,11 @@ class Store:
                     doc_id UNINDEXED, part UNINDEXED, title, body,
                     tokenize="unicode61 remove_diacritics 2");
                 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+                -- 0.3.0 (etapa 2): a cópia higienizada de cada mídia recebida (o que a janela de fato lê) e a
+                -- situação dela; e a marca "baixado da internet" (Zone.Identifier) do arquivo original
+                CREATE TABLE IF NOT EXISTS clean_assets(
+                    original TEXT PRIMARY KEY, clean TEXT, status TEXT NOT NULL, detail TEXT, at REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS asset_zone(digest TEXT PRIMARY KEY, zone TEXT NOT NULL);
                 PRAGMA user_version={SCHEMA_VERSION};
                 COMMIT;
             """)
@@ -199,7 +204,10 @@ class Store:
     def _tx(self):
         return Store._Tx(self.db)
 
+    closed = False
+
     def close(self) -> None:
+        self.closed = True
         try:
             self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         except sqlite3.Error:
@@ -506,11 +514,71 @@ class Store:
         os.replace(tmp, dest)
         return digest
 
+    # ------------------------------------------------------------------ cópias higienizadas (0.3.0)
+    CLEAN_STATES = ("ok", "self", "unsafe", "failed")
+
+    def clean_info(self, digest: str | None) -> tuple[str, str | None] | None:
+        """(situação, mídia higienizada) de uma mídia: "ok" (cópia feita pelo leitor isolado), "self" (o
+        próprio Got It! gravou o arquivo), "unsafe" (derrubou o leitor), "failed" (não deu para ler)."""
+        if not digest:
+            return None
+        r = self.db.execute("SELECT status, clean FROM clean_assets WHERE original=?", (digest,)).fetchone()
+        return (r["status"], r["clean"]) if r else None
+
+    def set_clean(self, original: str, status: str, clean: str | None = None, detail: str = "") -> None:
+        if status not in self.CLEAN_STATES or not ASSET_DIGEST.match(original or ""):
+            raise ValueError(status)
+        if status == "self":
+            clean = original
+        self.db.execute("INSERT OR REPLACE INTO clean_assets(original, clean, status, detail, at) VALUES(?,?,?,?,?)",
+                        (original, clean, status, detail[:500], time.time()))
+
+    def forget_clean(self, original: str) -> None:
+        self.db.execute("DELETE FROM clean_assets WHERE original=?", (original,))
+
+    def clean_path(self, digest: str | None) -> Path | None:
+        """O arquivo que a janela pode abrir (decodificar) para esta mídia, ou None se ainda não há."""
+        info = self.clean_info(digest)
+        if not info or info[0] not in ("ok", "self") or not info[1]:
+            return None
+        return self.asset_path(info[1])
+
+    def set_zone(self, digest: str, zone: str | None) -> None:
+        if zone:
+            self.db.execute("INSERT OR REPLACE INTO asset_zone(digest, zone) VALUES(?,?)", (digest, zone[:4000]))
+
+    def zone(self, digest: str | None) -> str | None:
+        if not digest:
+            return None
+        r = self.db.execute("SELECT zone FROM asset_zone WHERE digest=?", (digest,)).fetchone()
+        return r["zone"] if r else None
+
+    def used_assets(self) -> set[str]:
+        """Mídias usadas por alguma nota (inclusive as da Lixeira)."""
+        used: set[str] = set()
+        for r in self.db.execute("SELECT json FROM documents").fetchall():
+            used |= model.asset_hashes(json.loads(r["json"]))
+        return used
+
+    def import_own_bytes(self, data: bytes, ext: str) -> str:
+        """Um arquivo que o próprio Got It! gravou (PNG de imagem colada, capa, recorte): já é seguro."""
+        digest = self.import_bytes(data, ext)
+        if (self.clean_info(digest) or ("",))[0] not in ("ok", "self"):
+            self.set_clean(digest, "self")
+        return digest
+
     def collect_garbage(self, min_age_seconds: float = 24 * 3600) -> int:
         """Apaga mídias que nenhuma nota (nem as da Lixeira) usa e que têm mais de um dia."""
         used: set[str] = set()
         for r in self.db.execute("SELECT json FROM documents"):
             used |= model.asset_hashes(json.loads(r["json"]))
+        for r in self.db.execute("SELECT original, clean FROM clean_assets").fetchall():
+            if r["original"] in used:
+                if r["clean"]:
+                    used.add(r["clean"])          # a cópia higienizada vale enquanto o original estiver em uso
+            elif not self.asset_path(r["original"]):
+                self.db.execute("DELETE FROM clean_assets WHERE original=?", (r["original"],))
+                self.db.execute("DELETE FROM asset_zone WHERE digest=?", (r["original"],))
         removed = 0
         now = time.time()
         for path in self.assets_dir.glob("*/*"):

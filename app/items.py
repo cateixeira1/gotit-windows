@@ -1090,7 +1090,8 @@ class ImageItem(BlockItem):
         if img is None:
             painter.fillRect(r, QColor("#EEF1F4"))
             painter.setPen(QColor("#9AA5B1"))
-            painter.drawText(r, Qt.AlignmentFlag.AlignCenter, "Imagem")
+            painter.drawText(r, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                             placeholder(self.canvas.assets, self.data_state.get("asset"), "Imagem"))
             return
         painter.drawImage(r, img, self.image_rect_source(img))
 
@@ -1099,6 +1100,18 @@ class ImageItem(BlockItem):
 
     def search_text(self):
         return self.data_state.get("caption") or ""
+
+
+def placeholder(assets, digest, name: str) -> str:
+    """Texto no lugar de uma mídia que ainda não pode ser mostrada (0.3.0)."""
+    state = assets.state(digest) if digest else None
+    if state == "pending":
+        return f"{name}: preparando com segurança…"
+    if state == "unsafe":
+        return f"{name} bloqueado: o arquivo não pôde ser aberto com segurança"
+    if state == "failed":
+        return f"{name}: não foi possível ler o arquivo"
+    return name
 
 
 def shape_path(kind: str, r: QRectF) -> QPainterPath:
@@ -1132,6 +1145,10 @@ class PdfItem(BlockItem):
         painter.drawRect(r)
         if img is not None:
             painter.drawImage(r.adjusted(1, 1, -1, -1), img)
+        elif digest and self.canvas.assets.state(digest) in ("unsafe", "failed"):
+            painter.setPen(QColor("#9AA5B1"))
+            painter.drawText(r.adjusted(8, 8, -8, -30), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                             placeholder(self.canvas.assets, digest, "PDF"))
         badge = QRectF(r.left() + 6, r.bottom() - 26, min(r.width() - 12, 190), 20)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(31, 41, 51, 200))

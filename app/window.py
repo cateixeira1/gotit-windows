@@ -67,6 +67,13 @@ class MainWindow(QMainWindow):
         import media
         media.clean_recordings(self.store)         # gravações que sobraram de uma queda do app (G13)
         self.assets = Assets(self.store)
+        # 0.3.0: mídias de notas antigas passam pelo leitor isolado aos poucos; a tela se redesenha quando
+        # cada cópia higienizada fica pronta
+        self.assets.cleaner.cleaned.connect(self._media_cleaned)
+        import reader
+        reader.clear_exchange()
+        self._sweep_timer = QTimer(self, singleShot=True, interval=20_000, timeout=self._sweep_media)
+        self._sweep_timer.start()
         self.thumbs = Thumbs(self)
         import intelligence
         self.ai = intelligence.Intelligence(self)
@@ -112,6 +119,17 @@ class MainWindow(QMainWindow):
     def showEvent(self, e):
         super().showEvent(e)
         self.lock.window_shown()
+
+    def _media_cleaned(self, digest: str) -> None:
+        try:
+            self.editor.scene.update()
+        except (AttributeError, RuntimeError):
+            pass
+        self.editor.media_cleaned(digest)
+
+    def _sweep_media(self) -> None:
+        if not self.store.closed:
+            self.assets.cleaner.sweep(sorted(self.store.used_assets()))
 
     # ------------------------------------------------------------------ início
     def start(self) -> None:
@@ -351,5 +369,9 @@ class MainWindow(QMainWindow):
         self.editor.media.stop()
         self.editor.close_document()
         self.ai.shutdown()
+        self._sweep_timer.stop()
+        self.assets.cleaner.shutdown()
+        import sandbox
+        sandbox.shutdown()
         self.store.close()
         super().closeEvent(e)

@@ -103,9 +103,8 @@ class AudioController(QObject):
             return
         old = self.item
         self.stop()
-        path = self.editor.store.asset_path(item.data_state.get("asset"))
+        path = self.editor.playable_path(item, "áudio")        # a cópia reconvertida no leitor isolado
         if not path:
-            self.editor.toast("O arquivo deste áudio não foi encontrado.")
             return
         self.item = item
         self._pos = 0.0
@@ -380,57 +379,3 @@ class VideoDialog(QDialog):
         super().closeEvent(e)
 
 
-class FrameGrabber(QObject):
-    """Primeiro quadro e duração de um vídeo (ou só a duração de um áudio), sem mostrar nada."""
-    done = Signal(object, float)
-
-    def __init__(self, path: Path, parent=None, want_frame: bool = True):
-        super().__init__(parent)
-        self._image = None
-        self._dur = 0.0
-        self._finished = False
-        if not HAVE_MULTIMEDIA:
-            QTimer.singleShot(0, self._finish)
-            return
-        self.player = QMediaPlayer(self)
-        self.player.durationChanged.connect(self._duration)
-        if want_frame:
-            self.sink = QVideoSink(self)
-            self.player.setVideoSink(self.sink)
-            self.sink.videoFrameChanged.connect(self._frame)
-        self.audio = QAudioOutput(self)
-        self.audio.setMuted(True)
-        self.player.setAudioOutput(self.audio)
-        self.player.setSource(QUrl.fromLocalFile(str(path)))
-        self.player.mediaStatusChanged.connect(self._status)
-        self.want_frame = want_frame
-        if want_frame:
-            self.player.play()
-        QTimer.singleShot(6000, self._finish)
-
-    def _duration(self, ms):
-        self._dur = ms / 1000.0
-        if not self.want_frame and ms > 0:
-            self._finish()
-
-    def _status(self, status):
-        if status in (QMediaPlayer.MediaStatus.InvalidMedia,):
-            self._finish()
-
-    def _frame(self, frame):
-        if self._image is None and frame.isValid():
-            img = frame.toImage()
-            if not img.isNull():
-                self._image = img.copy()
-                self._finish()
-
-    def _finish(self):
-        if self._finished:
-            return
-        self._finished = True
-        try:
-            if HAVE_MULTIMEDIA:
-                self.player.stop()
-        except Exception:
-            pass
-        self.done.emit(self._image, self._dur)

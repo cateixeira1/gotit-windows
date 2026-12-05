@@ -1,7 +1,7 @@
 ﻿; Instalador do Got It! para Windows (Inno Setup 6.3+ ou 7). Gerado pelo build.ps1.
 
 #define AppName "Got It!"
-#define AppVersion "0.2.1"
+#define AppVersion "0.3.0"
 #define AppExe "GotIt.exe"
 
 [Setup]
@@ -48,4 +48,8 @@ Name: "{autoprograms}\Got It!"; Filename: "{app}\{#AppExe}"; IconFilename: "{app
 Name: "{autodesktop}\Got It!"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; AppUserModelID: "ColorSoftware.GotIt"; Tasks: desktopicon
 
 [Run]
+; Leitor isolado (0.3.0): o AppContainer só lê pastas liberadas para "todos os pacotes de aplicativo" (como
+; Arquivos de Programas). Instalado só para a pessoa (%LOCALAPPDATA%\Programs), a pasta do Got It! é
+; liberada aqui, só para leitura, igual a Arquivos de Programas. Se faltar, o app libera na primeira vez.
+Filename: "{sys}\icacls.exe"; Parameters: """{app}"" /grant *S-1-15-2-1:(OI)(CI)RX /C /Q"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "Abrir o Got It!"; Flags: nowait postinstall skipifsilent

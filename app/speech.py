@@ -30,22 +30,11 @@ def load(window):
         return _model
 
 
-def decode(path) -> "np.ndarray":
-    """Áudio em 16 kHz mono (float32), lido pelo PyAV (m4a, mp3, wav, ogg, flac, vídeo...)."""
-    import av
-    import numpy as np
-    chunks = []
-    with av.open(str(path)) as container:
-        stream = next(s for s in container.streams if s.type == "audio")
-        resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
-        for frame in container.decode(stream):
-            for out in resampler.resample(frame):
-                chunks.append(out.to_ndarray().reshape(-1))
-        for out in resampler.resample(None):
-            chunks.append(out.to_ndarray().reshape(-1))
-    if not chunks:
-        return np.zeros(0, np.float32)
-    return np.concatenate(chunks).astype(np.float32) / 32768.0
+def decode(path, on_progress=None) -> "np.ndarray":
+    """Áudio em 16 kHz mono (float32), decodificado no leitor isolado (0.3.0): o FFmpeg não lê o arquivo
+    recebido neste processo; a transcrição só recebe as amostras."""
+    import reader
+    return reader.audio_pcm(path, on_progress)
 
 
 def shutdown() -> None:
@@ -88,7 +77,13 @@ class Job(QObject):
                 text += ("\n\n(O áudio tem partes sem fala reconhecível, ou a gravação está muito baixa.)" if text else "")
             self.done.emit(text)
         except Exception as exc:
-            self.failed.emit(f"Não foi possível transcrever: {type(exc).__name__}: {exc}")
+            import sandbox
+            if isinstance(exc, (sandbox.SandboxCrashed, sandbox.SandboxTimeout)):
+                self.failed.emit(f"Não foi possível transcrever: {sandbox.UNSAFE_MESSAGE}")
+            elif isinstance(exc, sandbox.SandboxError):
+                self.failed.emit(f"Não foi possível transcrever: {exc}")
+            else:
+                self.failed.emit(f"Não foi possível transcrever: {type(exc).__name__}: {exc}")
 
 
 class TranscribeDialog(QDialog):

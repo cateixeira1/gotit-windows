@@ -30,7 +30,7 @@ import theme
 from canvas import CanvasScene, StoryItem
 from canvas_view import INK_TOOLS, CanvasView
 from editor_ui import FormatBar, PagesPanel, RoundButton, ToolsPanel, swatch_icon
-from media import AudioController, FrameGrabber, RecorderDialog, VideoDialog
+from media import AudioController, RecorderDialog, VideoDialog
 from textitem import EditableText
 from undo import DeltaEntry, History, TextEntry
 
@@ -183,7 +183,7 @@ class Editor(QWidget):
         self.eraser_whole = False
         self.eraser_radius = 9.0
         self.show_chronology = True
-        self._grabbers = []
+        self._waiting_media: set[str] = set()      # vídeos e áudios pedidos antes de a cópia segura ficar pronta
         self._find_dialog = None
         self._last_state = None
         self._ink_pending: list = []
@@ -1376,12 +1376,47 @@ class Editor(QWidget):
         return None
 
     # ------------------------------------------------------------------ mídias
+    def _import_original(self, path: Path, ext: str | None = None) -> str:
+        """Copia o arquivo recebido para a biblioteca, guardando a marca "baixado da internet" (G12)."""
+        import winzone
+        digest = self.store.import_asset(path, ext)
+        zone = winzone.read_zone(path)
+        if zone:
+            self.store.set_zone(digest, zone)
+            # a cópia da biblioteca também leva a marca: "Abrir no leitor de PDF do Windows" abre no modo protegido
+            winzone.write_zone(self.store.asset_path(digest), zone)
+        return digest
+
+    def _unsafe_toast(self, name: str, state: str | None) -> None:
+        import sandbox
+        if state == "unsafe":
+            self.toast(f"{name}: {sandbox.UNSAFE_MESSAGE} O arquivo foi bloqueado.", 5000)
+        elif state == "retry":
+            self.toast(f"{name}: {sandbox.UNAVAILABLE_MESSAGE}", 5000)
+        else:
+            self.toast(f"Não foi possível ler {name}.", 4500)
+
     def _import_image(self, path: Path) -> str | None:
-        converted = assets_mod.import_image_bytes_safe(path)
-        if converted:
-            data, ext = converted
-            return self.store.import_bytes(data, ext)
-        return self.store.import_asset(path)
+        """
+        Imagem recebida: o original vai para a biblioteca e o leitor isolado faz a cópia que a nota mostra
+        (0.3.0). Se o leitor cair, o arquivo fica bloqueado e não entra na nota.
+        """
+        if assets_mod.too_big(path, "image"):
+            self.toast(f"{path.name}: arquivo grande demais para entrar numa nota.", 4500)
+            return None
+        digest = self._import_original(path)
+        state = self.assets.cleaner.state(digest)
+        if state == "pending":
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                res = self.assets.cleaner.clean_now(digest)
+            finally:
+                QApplication.restoreOverrideCursor()
+            state = "ok" if res.status in ("ok", "self") else res.status
+        if state != "ok":
+            self._unsafe_toast(f"a imagem {path.name}" if state == "failed" else path.name, state)
+            return None
+        return digest
 
     def choose_images(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Inserir imagens", self._last_dir(), IMAGE_FILTER)
@@ -1399,7 +1434,7 @@ class Editor(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "PDF para anotar", self._last_dir(), "PDF (*.pdf)")
         if path:
             self._remember_dir(path)
-            self.annotate_pdf(self.store.import_asset(Path(path)), Path(path).stem)
+            self.annotate_pdf(self._import_original(Path(path)), Path(path).stem)
 
     def choose_video(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Inserir vídeo", self._last_dir(), VIDEO_FILTER)
@@ -1452,12 +1487,8 @@ class Editor(QWidget):
         return max(24, w * scale), max(24, h * scale)
 
     def insert_image(self, path: Path, at=None, sticker: bool = False) -> None:
-        if assets_mod.too_big(path, "image") or not assets_mod.image_pixels_ok(path):
-            self.toast("Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar numa nota.", 4500)
-            return
         digest = self._import_image(path)
         if not digest:
-            self.toast("Não foi possível ler esta imagem.")
             return
         iw, ih = self.assets.image_size(digest)
         if sticker:
@@ -1478,14 +1509,49 @@ class Editor(QWidget):
         buf = QBuffer(ba)
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         image.save(buf, "PNG")
-        digest = self.store.import_bytes(bytes(ba.data()), ".png")
+        digest = self.store.import_own_bytes(bytes(ba.data()), ".png")      # gravado aqui: já é seguro
         w, h = self._fit(image.width() / 1.33, image.height() / 1.33)
         self._add("image", w, h, "Imagem", at=at, asset=digest, caption="Imagem colada")
 
+    IMAGE_MIMES = (("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/gif", ".gif"), ("image/webp", ".webp"),
+                   ("image/bmp", ".bmp"), ("image/tiff", ".tif"), ("image/heic", ".heic"), ("image/avif", ".avif"))
+
+    def insert_mime_image(self, md, at=None) -> None:
+        """
+        Imagem colada ou arrastada de outro programa (0.3.0): quando ela vem como arquivo (PNG, JPEG...), os
+        bytes vão para o leitor isolado, como uma imagem inserida. Só o bitmap cru do Windows (sem formato de
+        arquivo) é lido aqui pelo Qt.
+        """
+        for mime, ext in self.IMAGE_MIMES:
+            if md.hasFormat(mime):
+                data = bytes(md.data(mime))
+                if not data:
+                    continue
+                if len(data) > assets_mod.MAX_FILE_BYTES["image"]:
+                    self.toast("Esta imagem é grande demais para entrar numa nota.", 4500)
+                    return
+                digest = self.store.import_bytes(data, ext)
+                state = self.assets.cleaner.state(digest)
+                if state == "pending":
+                    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                    try:
+                        res = self.assets.cleaner.clean_now(digest)
+                    finally:
+                        QApplication.restoreOverrideCursor()
+                    state = "ok" if res.status in ("ok", "self") else res.status
+                if state != "ok":
+                    self._unsafe_toast("a imagem colada" if state == "failed" else "A imagem colada", state)
+                    return
+                iw, ih = self.assets.image_size(digest)
+                w, h = self._fit(iw / 1.33, ih / 1.33)
+                self._add("image", w, h, "Imagem", at=at, asset=digest, caption="Imagem colada")
+                return
+        self.insert_qimage(md.imageData(), at=at)
+
     def insert_pdf(self, path: Path, at=None) -> None:
-        digest = self.store.import_asset(path)
-        if not self.assets.pdf_page_count(digest):
-            self.toast("Não foi possível abrir este PDF.")
+        digest = self._import_original(path)
+        if not self.assets.pdf_page_count(digest):        # aberto no leitor isolado
+            self._unsafe_toast(f"o PDF {path.name}", self.assets.state(digest))
             return
         pw, ph = self.assets.pdf_page_size(digest, 0)
         w = 190.0
@@ -1521,41 +1587,39 @@ class Editor(QWidget):
             self.toast(f"Entraram as primeiras {n} páginas.")
 
     def insert_video(self, path: Path, at=None) -> None:
-        digest = self.store.import_asset(path)
+        digest = self._import_original(path)
         item = self._add("video", 320, 180, "Vídeo", at=at, asset=digest, caption=path.stem)
-        grab = FrameGrabber(path, self)
-        self._grabbers.append(grab)
+        self._media_metadata(item, digest)
 
-        def done(image, duration, item=item, grab=grab):
-            fields = {}
-            if duration:
-                fields["duration"] = round(duration, 2)
-            if image is not None and not image.isNull():
-                from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-                ba = QByteArray()
-                buf = QBuffer(ba)
-                buf.open(QIODevice.OpenModeFlag.WriteOnly)
-                image.scaled(960, 960, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation).save(buf, "JPG", 85)
-                fields["poster"] = self.store.import_bytes(bytes(ba.data()), ".jpg")
-                h = 320 * image.height() / max(1, image.width())
-                fields["frame_h"] = h
-            self._patch_block(item, fields)
-            if grab in self._grabbers:
-                self._grabbers.remove(grab)
-        grab.done.connect(done)
-
-    def insert_audio(self, path: Path, at=None, caption: str | None = None) -> None:
-        digest = self.store.import_asset(path, path.suffix or ".m4a")
+    def insert_audio(self, path: Path, at=None, caption: str | None = None, own: bool = False) -> None:
+        """`own`: gravação feita pelo próprio Got It! (não precisa ser reconvertida)."""
+        digest = self._import_original(path, path.suffix or ".m4a")
+        if own:
+            self.store.set_clean(digest, "self")
         item = self._add("audio", 300, model.AUDIO_HEIGHT, "Áudio", at=at, asset=digest, caption=caption or path.stem)
-        grab = FrameGrabber(path, self, want_frame=False)
-        self._grabbers.append(grab)
+        self._media_metadata(item, digest)
 
-        def done(_img, duration, item=item, grab=grab):
-            if duration:
-                self._patch_block(item, {"duration": round(duration, 2)})
-            if grab in self._grabbers:
-                self._grabbers.remove(grab)
-        grab.done.connect(done)
+    def _media_metadata(self, item, digest: str) -> None:
+        """
+        Duração e capa lidas no leitor isolado (0.3.0); a cópia reconvertida, que a nota toca, é feita em
+        segundo plano logo depois.
+        """
+        def done(res, item=item):
+            if res.status != "info":
+                if res.status == "unsafe":
+                    self._unsafe_toast(item.data_state.get("caption") or "Arquivo", "unsafe")
+                return
+            fields = {}
+            if res.extra.get("duration"):
+                fields["duration"] = round(res.extra["duration"], 2)
+            if res.extra.get("poster"):
+                fields["poster"] = res.extra["poster"]
+                pw, ph = res.extra["poster_size"]
+                fields["frame_h"] = 320 * ph / max(1, pw)
+            if fields:
+                self._patch_block(item, fields)
+        self.assets.cleaner.info(digest, done)
+        self.assets.cleaner.request(digest, first=False)
 
     def _patch_block(self, item, fields: dict) -> None:
         """Metadados descobertos depois de inserir (capa, duração): valem também no desfazer."""
@@ -1583,7 +1647,7 @@ class Editor(QWidget):
         dlg = RecorderDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.path and Path(dlg.path).exists():
             stamp = datetime.now().strftime("%d/%m %H:%M")
-            self.insert_audio(Path(dlg.path), caption=f"Gravação {stamp}")
+            self.insert_audio(Path(dlg.path), caption=f"Gravação {stamp}", own=True)
             try:
                 Path(dlg.path).unlink()
             except OSError:
@@ -1654,7 +1718,7 @@ class Editor(QWidget):
             self._paste_payload(payload, offset=16)
             return True
         if md.hasImage():
-            self.insert_qimage(md.imageData())
+            self.insert_mime_image(md)
             return True
         if md.hasUrls() and any(u.isLocalFile() for u in md.urls()):
             self.insert_files([u.toLocalFile() for u in md.urls() if u.isLocalFile()])
@@ -1782,10 +1846,35 @@ class Editor(QWidget):
         dlg.annotate.connect(lambda: self.annotate_pdf(digest, item.data_state.get("caption") or "PDF"))
         dlg.exec()
 
+    def playable_path(self, item, what: str = "vídeo") -> Path | None:
+        """A cópia reconvertida pelo leitor isolado (0.3.0). Enquanto ela não fica pronta, avisa e pede."""
+        digest = item.data_state.get("asset")
+        if not self.store.asset_path(digest):
+            self.toast(f"O arquivo deste {what} não foi encontrado.")
+            return None
+        state = self.assets.cleaner.state(digest)
+        if state == "ok":
+            return self.store.clean_path(digest)
+        if state == "pending":
+            self.assets.cleaner.request(digest, first=True)
+            self._waiting_media.add(digest)
+            self.toast(f"Preparando este {what} para tocar com segurança… Ele toca assim que ficar pronto.", 4500)
+        else:
+            self._unsafe_toast(f"este {what}", state)
+        return None
+
+    def media_cleaned(self, digest: str) -> None:
+        if digest in self._waiting_media:
+            self._waiting_media.discard(digest)
+            state = self.assets.cleaner.state(digest)
+            if state == "ok":
+                self.toast("Pronto: já dá para tocar.", 3000)
+            else:
+                self._unsafe_toast("Este arquivo", state)
+
     def open_video(self, item) -> None:
-        path = self.store.asset_path(item.data_state.get("asset"))
+        path = self.playable_path(item, "vídeo")
         if not path:
-            self.toast("O arquivo deste vídeo não foi encontrado.")
             return
         self.media.stop()
         VideoDialog(path, item.data_state.get("caption") or "Vídeo", self).exec()
@@ -1802,7 +1891,10 @@ class Editor(QWidget):
         dest, _ = QFileDialog.getSaveFileName(self, title, str(Path(self._last_dir()) / name), filt)
         if dest:
             import shutil
+
+            import winzone
             shutil.copyfile(path, dest)
+            winzone.write_zone(dest, self.store.zone(item.data_state.get("asset")))    # G12
 
     # ================================================================== menus
     def object_menu(self, item, screen_pos) -> None:
@@ -2049,7 +2141,7 @@ class Editor(QWidget):
         if action == "paste":
             md = QGuiApplication.clipboard().mimeData()
             if md.hasImage() and not md.hasText() and not md.hasHtml():
-                self.insert_qimage(md.imageData())
+                self.insert_mime_image(md)
                 return
             self.paste_text(item)
             return
@@ -2808,8 +2900,10 @@ class Editor(QWidget):
             return None
         p = Path(path)
         if p.suffix.lower() == ".pdf":
-            return "pdf", self.store.import_asset(p)
-        return "image", self._import_image(p)
+            digest = self._import_original(p)
+            return ("pdf", digest) if self.assets.pdf_page_count(digest) else None
+        digest = self._import_image(p)
+        return ("image", digest) if digest else None
 
     def header_footer(self, tab: int = 0) -> None:
         dlg = dialogs.HeaderFooterDialog(self.doc["canvas"], self._pick_band_image, tab, self)
@@ -3006,6 +3100,8 @@ class Editor(QWidget):
         rect = QRectF(0, 0, writer.width(), writer.height())
         self._paint_pages(painter, rect, writer.newPage)
         painter.end()
+        import winzone
+        winzone.write_zone(dest, winzone.strongest(self.store.zone(d) for d in model.asset_hashes(self.doc)))
 
     def print_note(self) -> None:
         if self.scene is None:

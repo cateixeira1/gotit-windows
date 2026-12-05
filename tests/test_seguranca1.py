@@ -253,21 +253,27 @@ def test_restore_opens_copy_read_only(tmp_path):
 
 # ---------------------------------------------------------------------- G11 · limites
 def test_huge_image_refused(tmp_path):
-    import assets
-    from PySide6.QtGui import QImage
-    # PNG com cabeçalho de 12.000 × 12.000 (144 MP), sem decodificar
-    small = tmp_path / "small.png"
-    QImage(10, 10, QImage.Format.Format_RGB32).save(str(small))
-    assert assets.image_pixels_ok(small)
-    big = tmp_path / "big.png"
+    # 0.3.0: o limite de pixels é aplicado no leitor isolado (a janela não lê nem o cabeçalho do original)
     import struct
     import zlib
+
+    import pytest
+
+    import reader
+    from PySide6.QtGui import QImage
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    QImage(10, 10, QImage.Format.Format_RGB32).save(buf, "PNG")
+    assert reader.clean_image(bytes(ba.data()))[:2] == (10, 10)
+    # PNG com cabeçalho de 12.000 × 12.000 (144 MP)
     raw = b"\x89PNG\r\n\x1a\n"
     ihdr = struct.pack(">IIBBBBB", 12000, 12000, 8, 2, 0, 0, 0)
     raw += struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr))
     raw += struct.pack(">I", 0) + b"IEND" + struct.pack(">I", zlib.crc32(b"IEND"))
-    big.write_bytes(raw)
-    assert not assets.image_pixels_ok(big)
+    with pytest.raises(reader.SandboxError):
+        reader.clean_image(raw)
 
 
 def test_file_size_limits(tmp_path, monkeypatch):

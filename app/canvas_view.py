@@ -389,7 +389,7 @@ class CanvasView(QGraphicsView):
                 event.acceptProposedAction()
                 return
         if md.hasImage():
-            self.editor.insert_qimage(md.imageData(), at=pos)
+            self.editor.insert_mime_image(md, at=pos)
             event.acceptProposedAction()
             return
         super().dropEvent(event)

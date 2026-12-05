@@ -3,6 +3,7 @@
     GotIt.exe                       abre o app
     GotIt.exe --self-test RELATORIO.json                        confere o pacote (usado pelo instalador);
                                                                 o relatório só pode ir para a pasta temporária
+    GotIt.exe --sandbox-worker ...                              uso interno: o leitor isolado (sandbox_worker.py)
 
 Só no código-fonte (python app\\main.py), nunca na versão montada (ver hardening.py):
     --data PASTA                    usa outra pasta de dados (testes)
@@ -96,6 +97,7 @@ def self_test(report: str) -> int:
                 result["checks"][name] = True
             except Exception as e:
                 result["checks"][name] = f"ausente: {type(e).__name__}"
+        result["checks"]["sandbox"] = sandbox_check()
         import safehtml
         result["checks"]["paste_blocks_files"] = safehtml.self_check()
         # As bibliotecas nativas têm que abrir com a busca de DLLs restrita (sem o PATH): se uma delas
@@ -104,12 +106,63 @@ def self_test(report: str) -> int:
         hard_ok = (not hard.get("release") or sys.platform != "win32"
                    or (hard.get("dll_search_restricted") is True and hard.get("image_load_policy") is True))
         result["ok"] = bool(result["checks"]["fts5"] and hard_ok and result["checks"]["paste_blocks_files"]
+                            and result["checks"]["sandbox"].get("ok")
                             and all(result["checks"][n] is True for n in native))
         del app
     except Exception:
         result["error"] = traceback.format_exc()
     Path(report).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if result["ok"] else 1
+
+
+def sandbox_check() -> dict:
+    """
+    Autoconferência do leitor isolado (0.3.0): abre o leitor, higieniza uma imagem e uma página de PDF e
+    confere que, lá dentro, não dá para ler um arquivo do usuário, gravar na pasta dele, usar a rede nem
+    criar um processo. No Windows, a versão montada exige o AppContainer.
+    """
+    import io
+    import tempfile
+
+    import sandbox
+    import reader
+    out: dict = {}
+    try:
+        out["level"] = sandbox.worker("batch").ensure_started()
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QImage
+        ba = QByteArray()
+        buf = QBuffer(ba)
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        QImage(40, 30, QImage.Format.Format_RGB32).save(buf, "JPG")
+        out["image"] = list(reader.clean_image(bytes(ba.data()))[:2])
+        import pypdfium2 as pdfium          # só para montar o PDF de teste (o leitor é quem abre)
+        doc = pdfium.PdfDocument.new()
+        doc.new_page(200, 300)
+        pdf = io.BytesIO()
+        doc.save(pdf)
+        doc.close()
+        folder = Path(tempfile.mkdtemp(prefix="gotit-conferencia-"))
+        (folder / "teste.pdf").write_bytes(pdf.getvalue())
+        r = reader.pdf_render(folder / "teste.pdf", 0, 100, name="batch")
+        out["pdf"] = list(r[:2]) if r else None
+        secret = folder / "segredo.txt"
+        secret.write_text("conferência do isolamento", encoding="utf-8")
+        probe = sandbox.probe([str(secret)], str(Path.home()), name="batch")
+        out["probe"] = probe
+        for p in folder.iterdir():
+            p.unlink()
+        folder.rmdir()
+        blocked = all(v != "ok" for v in probe["read"].values()) and all(
+            probe.get(k) != "ok" for k in ("write", "list", "network", "process"))
+        required = sys.platform == "win32" and getattr(sys, "frozen", False)
+        out["isolated"] = bool(blocked and probe.get("appcontainer") is True)
+        out["ok"] = bool(out["image"] == [40, 30] and out["pdf"] and (out["isolated"] or not required))
+    except Exception as exc:
+        out["ok"] = False
+        out["error"] = repr(exc)
+    out["status"] = sandbox.status()
+    return out
 
 
 def _crash_log() -> None:
@@ -146,6 +199,19 @@ def _crash_log() -> None:
 def main() -> int:
     import hardening
     hardening.harden_process()          # antes de importar o Qt
+    if sys.argv[1:2] == ["--sandbox-worker"]:
+        try:
+            import sandbox_worker       # leitor isolado: sem Qt, sem a pasta de dados, só o que o Got It! pede
+            return sandbox_worker.main(sys.argv[2:])
+        except BaseException:
+            # Sem janela de erro (ela deixaria o processo parado): o motivo vai para o canal de erros e o
+            # processo termina; o Got It! vê a queda e registra o motivo.
+            try:
+                import sandbox_worker
+                sandbox_worker.write_stderr(traceback.format_exc())
+            except BaseException:
+                pass
+            os._exit(70)
     _crash_log()
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--data")
