@@ -147,14 +147,16 @@ def test_drag_selection_and_table_to_top_layer(window, qapp):
     assert boxes[0].zValue() > st.zValue() and not boxes[0].data_state.get("wrap")
     ed.undo()                                                            # um passo só
     assert "Segunda" in doc.toPlainText() and not [x for x in sc.items_by_id.values() if x.kind == "text"]
-    # tabela no texto: arrastar de uma célula vira tabela solta; clicar edita; arrastar move
+    # tabela no texto: arrastar pela borda de fora vira tabela solta; clicar edita; arrastar move
+    # (0.2.1: dentro das células, arrastar seleciona o texto; ver test_v021)
     c = QTextCursor(doc)
     c.movePosition(QTextCursor.MoveOperation.End)
     c.insertBlock()
     st.setTextCursor(c)
     textfmt.insert_table(st, 2, 2)
     t = st.textCursor().currentTable()
-    p = text_point(st, t.cellAt(1, 1).firstCursorPosition().position()) + QPointF(20, 0)
+    fr = doc.documentLayout().frameBoundingRect(t)
+    p = st.mapToScene(QPointF(fr.right() - 2, fr.center().y()))
     drag(qapp, ed, p, p + QPointF(30, 300))
     tables = [x for x in sc.items_by_id.values() if x.kind == "table"]
     assert len(tables) == 1 and st.document().rootFrame().childFrames() == [] or \
@@ -165,6 +167,9 @@ def test_drag_selection_and_table_to_top_layer(window, qapp):
     pump(qapp, 20)
     assert tb.editing
     x0 = tb.x()
+    tt = textfmt.tables_in(tb.text.document())[0]
+    er = tb.text.document().documentLayout().frameBoundingRect(tt)
+    cp = tb.text.mapToScene(QPointF(er.left() + er.width() * 0.3, er.top() + 2))   # borda de fora: alça
     drag(qapp, ed, cp, cp + QPointF(90, 30))
     assert abs(tb.x() - x0 - 90) < 2
 

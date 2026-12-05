@@ -11,6 +11,10 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.2.1
+- **Tabela colada** do Word, do Excel ou de uma página vira tabela de verdade, com as linhas e cada informação na sua célula (antes chegava sem as linhas, parecendo texto solto). Texto de planilha colado (separado por tabulação) também vira tabela.
+- **Selecionar dentro de uma tabela**: arrastar dentro das células seleciona o texto, como no Word. Para mover a tabela, arraste pela borda de fora (o cursor vira uma cruz) ou selecione o texto e arraste a seleção, que leva a tabela inteira.
+
 ### Novidades da 0.2.0 (segurança, etapa 1)
 - **Senha para abrir o Got It!** (Ajustes › Segurança): pede a senha ao abrir, depois de um tempo sem uso e quando o Windows é bloqueado (Win+L, tampa fechada, suspensão); **Ctrl+Shift+L** bloqueia na hora. Depois de 5 senhas erradas, cada tentativa espera mais. Por enquanto a senha protege a tela, não os arquivos: o cofre, numa próxima versão, vai cifrar as notas.
 - **Esconder o Got It! em capturas de tela** (Ajustes › Segurança): a janela sai preta em capturas, gravações e reuniões por vídeo.

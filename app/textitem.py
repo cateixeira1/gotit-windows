@@ -23,6 +23,7 @@ class EditableText(QGraphicsTextItem):
         self.document().setUndoRedoEnabled(True)
         self.document().undoCommandAdded.connect(self._undo_added)
         self.setOpenExternalLinks(False)
+        self.setAcceptHoverEvents(True)         # cursor de mover na borda das tabelas
         opt = self.document().defaultTextOption()
         opt.setTabStopDistance(1.25 * 72 / 2.54)        # tabulação padrão do Word: 1,25 cm
         self.document().setDefaultTextOption(opt)
@@ -161,6 +162,27 @@ class EditableText(QGraphicsTextItem):
     def _hit(self, pos) -> int:
         return self.document().documentLayout().hitTest(pos, Qt.HitTestAccuracy.FuzzyHit)
 
+    TABLE_EDGE = 6.0         # faixa (pt) por fora da borda da tabela que serve de alça para movê-la
+    TABLE_EDGE_IN = 3.0      # e por dentro (o texto da célula começa 6 pt para dentro: folga de 5 + borda)
+
+    def table_edge_at(self, pos):
+        """A tabela do texto cuja borda de fora está sob ``pos`` (alça para arrastar a tabela), ou None."""
+        import textfmt
+        layout = self.document().documentLayout()
+        e, i = self.TABLE_EDGE, self.TABLE_EDGE_IN
+        for table in textfmt.tables_in(self.document()):
+            r = layout.frameBoundingRect(table)
+            if r.adjusted(-e, -e, e, e).contains(pos) and not r.adjusted(i, i, -i, -i).contains(pos):
+                return table
+        return None
+
+    def hoverMoveEvent(self, event) -> None:
+        if self.textInteractionFlags() & Qt.TextInteractionFlag.TextEditable and self.table_edge_at(event.pos()) is not None:
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        elif self.cursor().shape() == Qt.CursorShape.SizeAllCursor:
+            self.setCursor(Qt.CursorShape.IBeamCursor)
+        super().hoverMoveEvent(event)
+
     def mousePressEvent(self, event) -> None:
         ed = self.editor()
         if event.button() == Qt.MouseButton.RightButton and ed is not None \
@@ -192,12 +214,14 @@ class EditableText(QGraphicsTextItem):
                 self._lift = {"kind": "text", "press": event.screenPos(), "scene": event.scenePos(), "hit": hit}
                 event.accept()
                 return
-            probe = QTextCursor(self.document())
-            probe.setPosition(max(0, self.document().documentLayout().hitTest(event.pos(), Qt.HitTestAccuracy.FuzzyHit)))
-            if probe.currentTable() is not None:
-                # numa tabela: clicar põe o cursor na célula; arrastar move a tabela
+            table = self.table_edge_at(event.pos())
+            if table is not None:
+                # na borda de fora de uma tabela: arrastar move a tabela. Dentro das células, arrastar seleciona
+                # o texto, como no Word (0.2.1); o trecho selecionado, arrastado de novo, sai do texto.
                 self._lift = {"kind": "table", "press": event.screenPos(), "scene": event.scenePos(),
-                              "table": probe.currentTable()}
+                              "table": table}
+                event.accept()
+                return
         if event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             href = self.document().documentLayout().anchorAt(event.pos())
             ed = self.editor()

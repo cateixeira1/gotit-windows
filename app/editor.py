@@ -126,6 +126,30 @@ class ChronologyItem(QGraphicsItem):
             items_mod.draw_arrow_head(painter, pa, pb, 1.2, color)
 
 
+def _whole_tables(c: QTextCursor) -> QTextCursor:
+    """Seleção que toca uma tabela do texto passa a cobrir a tabela inteira (0.2.1). Antes, arrastar uma
+    seleção de células copiava a tabela para o novo lugar e deixava a antiga, com as células vazias."""
+    import textfmt
+    doc = c.document()
+    a, b = c.selectionStart(), c.selectionEnd()
+    ca, cb = _at(doc, a), _at(doc, b)
+    ta_, tb_ = ca.currentTable(), cb.currentTable()
+    if ta_ is not None and ta_ == tb_ and ta_.cellAt(ca) == ta_.cellAt(cb):
+        return c                            # trecho dentro de uma célula só: anda só o trecho
+    changed = True
+    while changed:
+        changed = False
+        for t in textfmt.tables_in(doc):
+            ta, tb = max(0, t.firstPosition() - 1), min(doc.characterCount() - 1, t.lastPosition() + 1)
+            if a < tb and b > ta and (a > ta or b < tb):
+                a, b = min(a, ta), max(b, tb)
+                changed = True
+    out = QTextCursor(doc)
+    out.setPosition(a)
+    out.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
+    return out
+
+
 def _at(doc, pos: int) -> QTextCursor:
     c = QTextCursor(doc)
     c.setPosition(pos)
@@ -410,6 +434,8 @@ class Editor(QWidget):
             c.setPosition(min(doc.characterCount() - 1, t.lastPosition() + 1), QTextCursor.MoveMode.KeepAnchor)
         if not c.hasSelection():
             return False
+        if lift["kind"] == "text":
+            c = _whole_tables(c)            # seleção que pega células de uma tabela leva a tabela inteira
         frag = c.selection()
         if not frag.toPlainText().strip() and lift["kind"] == "text":
             return False
@@ -2068,9 +2094,16 @@ class Editor(QWidget):
             work.setHtml(safehtml.clean(md.html()))     # sem imagens nem caminhos de rede (G06)
             wrap.strip(work)
             wrap.clean_floats(work)
+            textfmt.normalize_pasted_tables(work)      # tabela de outro programa: com bordas e células
             c.insertFragment(QTextDocumentFragment(work))
         elif md.hasText():
-            c.insertText(md.text())
+            cells = None if plain else textfmt.tsv_table(md.text())
+            if cells and c.currentTable() is None:
+                c.beginEditBlock()
+                textfmt.insert_cells(c, cells)        # planilha copiada como texto: vira tabela
+                c.endEditBlock()
+            else:
+                c.insertText(md.text())
         item.setTextCursor(c)
         owner = getattr(item, "owner", None)
         if isinstance(owner, items_mod.StickyItem):

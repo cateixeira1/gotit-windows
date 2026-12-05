@@ -776,6 +776,71 @@ def find_all(doc, needle: str, case: bool = False, whole: bool = False) -> list[
     return out
 
 
+def story_table_format(cols: int):
+    """Formato das tabelas do texto da nota: borda fina, colunas de largura fixa e iguais (como no Word)."""
+    from PySide6.QtGui import QTextLength, QTextTableFormat, QTextFrameFormat
+    fmt = QTextTableFormat()
+    fmt.setBorder(1)
+    fmt.setBorderBrush(QBrush(QColor("#94A3B8")))
+    fmt.setBorderStyle(QTextFrameFormat.BorderStyle.BorderStyle_Solid)
+    fmt.setBorderCollapse(True)
+    fmt.setCellPadding(5)
+    fmt.setCellSpacing(0)
+    fmt.setWidth(QTextLength(QTextLength.Type.PercentageLength, 100))
+    fmt.setColumnWidthConstraints([QTextLength(QTextLength.Type.PercentageLength, 100 / max(1, cols))] * max(1, cols))
+    return fmt
+
+
+def tables_in(doc) -> list:
+    from PySide6.QtGui import QTextTable
+    out, stack = [], [doc.rootFrame()]
+    while stack:
+        frame = stack.pop()
+        for child in frame.childFrames():
+            if isinstance(child, QTextTable):
+                out.append(child)
+            stack.append(child)
+    return out
+
+
+def normalize_pasted_tables(doc) -> int:
+    """Tabelas coladas de outro programa (Word, Excel, navegador) viram tabelas do Got It!: com borda,
+    células com folga e colunas iguais. O Qt não desenha as bordas que esses programas descrevem em CSS, e a
+    tabela chegava sem linhas, parecendo texto solto. Devolve quantas tabelas foram ajustadas."""
+    tables = tables_in(doc)
+    for t in tables:
+        old = t.format()
+        fmt = story_table_format(t.columns())
+        fmt.setAlignment(old.alignment())
+        fmt.setHeaderRowCount(old.headerRowCount())
+        t.setFormat(fmt)
+    return len(tables)
+
+
+def tsv_table(text: str) -> list[list[str]] | None:
+    """Texto separado por tabulação (o que a planilha copia), com ao menos 2 linhas e 2 colunas: as células.
+    Outra coisa: None."""
+    lines = [ln for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[-1]:
+        lines.pop()
+    if len(lines) < 2 or not all("\t" in ln for ln in lines):
+        return None
+    rows = [ln.split("\t") for ln in lines]
+    cols = max(len(r) for r in rows)
+    if cols < 2 or cols > 64 or len(rows) > 2000:
+        return None
+    return [r + [""] * (cols - len(r)) for r in rows]
+
+
+def insert_cells(cursor, rows: list[list[str]]) -> None:
+    """Tabela do Got It! com o texto das células, no cursor (texto separado por tabulação colado)."""
+    table = cursor.insertTable(len(rows), len(rows[0]), story_table_format(len(rows[0])))
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            table.cellAt(r, c).firstCursorPosition().insertText(value)
+    cursor.setPosition(table.lastPosition() + 1)
+
+
 def insert_table(item, rows: int, cols: int) -> None:
     from PySide6.QtGui import QTextLength, QTextTableFormat, QTextFrameFormat
     fmt = QTextTableFormat()
