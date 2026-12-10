@@ -134,6 +134,19 @@ class SettingsDialog(QDialog):
         folder = QFileDialog.getExistingDirectory(self, "Onde guardar a cópia de segurança", str(Path.home()))
         if not folder:
             return
+        if not self.window.store.sealed:
+            # 0.5.1: sem o cofre, a cópia sai em texto claro (notas, imagens, PDFs, áudios e vídeos)
+            box = QMessageBox(self)
+            box.setWindowTitle("Cópia de segurança")
+            box.setText("Sem o cofre, a cópia sai sem cifra.")
+            box.setInformativeText("Quem tiver acesso à pasta da cópia (OneDrive, pendrive, outro computador) consegue "
+                                   "ler as notas e as mídias. Com o cofre ligado (Ajustes › Segurança), a cópia sai "
+                                   "cifrada e só abre com a senha.")
+            box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+            go = box.addButton("Copiar sem cifra", QMessageBox.ButtonRole.AcceptRole)
+            box.exec()
+            if box.clickedButton() is not go:
+                return
         self.window.editor.save_now()
         dest = self.window.store.backup_to(Path(folder))
         QMessageBox.information(self, "Cópia de segurança", f"Cópia feita em:\n{dest}")

@@ -161,12 +161,15 @@ class MainWindow(QMainWindow):
         self.assets.cleaner.paused = True
         self._forget_decrypted()
         self._clear_opened()
+        self._exchange = None                 # 0.5.1: as chaves de troca (decifradas) também saem da memória
         self.store.lock()
 
     def vault_unlocked(self) -> None:
         self.store.unlocked_again()
         self.assets.cleaner.paused = False
         self.sidebar.refresh()
+        import vault_ui
+        QTimer.singleShot(600, lambda: vault_ui.suggest_stronger(self, self.store.vault))
         last = self.store.last_opened()
         if last:
             self.open_note(last)
@@ -223,6 +226,9 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ início
     def start(self) -> None:
+        if self.store.sealed:                 # 0.5.1: destrancado agora com uma senha fraca? sugere trocar
+            import vault_ui
+            QTimer.singleShot(800, lambda: vault_ui.suggest_stronger(self, self.store.vault))
         if not self.store.sealed and str(self.settings.value("vaultOffered", "false")).lower() != "true":
             import vault_ui
             QTimer.singleShot(400, lambda: vault_ui.offer(self))        # 0.4.0: o cofre oferecido uma vez

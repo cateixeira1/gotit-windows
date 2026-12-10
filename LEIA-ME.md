@@ -11,6 +11,16 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.5.1 (auditoria de segurança)
+
+- A senha do cofre segue as mesmas regras do Prumo PDF: 12 ou mais caracteres, com letras, sem sequências como
+  12345 ou qwert. Há um botão "Gerar senha". Quem já tem cofre com uma senha mais curta recebe, ao destrancar,
+  a sugestão de trocá-la (as notas não precisam ser cifradas de novo).
+- A chave de recuperação e a senha gerada são copiadas sem entrar no histórico da área de transferência
+  (Win+V) nem na área de transferência na nuvem, e saem dela depois de 1 minuto.
+- Trancar o Got It! também tira da memória as chaves dos envios cifrados com o Prumo.
+- Cópia de segurança sem o cofre: o Got It! avisa antes que ela sai sem cifra.
+
 ### Novidades da 0.5.0 (envios cifrados com o Prumo PDF)
 - **Conectar ao Prumo PDF** (uma vez só): com o cofre ligado nos dois apps, escolha Ajustes › Segurança › **Conectar ao Prumo PDF…** no Got It! e Ajustes › Cofre › **Conectar ao Got It!…** no Prumo PDF 1.23 ou mais novo. Os dois mostram o mesmo código de 24 algarismos: confirme só se for igual.
 - **Exportar para o Prumo PDF**, com o Prumo conectado, faz o PDF da nota na memória e o manda cifrado para o cofre do Prumo (`Documentos\Color Software\Envios cifrados`, arquivo `.prumoenv`). O Windows abre o envio no Prumo, inclusive o da Microsoft Store, e o Prumo guarda o PDF no cofre dele. Nenhum PDF fica às claras no disco. Com o cofre e sem a conexão, o Got It! pergunta antes de exportar sem cifra.

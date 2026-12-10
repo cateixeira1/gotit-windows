@@ -132,7 +132,7 @@ def test_instance_message_is_filtered():
 
 def test_version_and_file_type():
     import core
-    assert core.APP_VERSION == "0.5.0"
+    assert core.APP_VERSION >= "0.5.0"
     assert ".gotitenv" in (ROOT / "build" / "GotIt.iss").read_text(encoding="utf-8")
 
 

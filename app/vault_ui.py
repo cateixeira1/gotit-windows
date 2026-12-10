@@ -1,6 +1,10 @@
 """
 Telas do cofre (0.4.0): destrancar ao abrir, ligar o cofre (com a chave de recuperação), destrancar com a
 chave de recuperação e a passagem da biblioteca atual para o cofre. Adaptadas do cofre do Prumo 1.19.0.
+
+0.5.1 (auditoria de segurança): a senha do cofre segue as regras do Prumo (passwords.problem: 12 ou mais
+caracteres, sem sequências), com gerador de senha; quem destranca com uma senha antiga fraca recebe a sugestão
+de trocar; a chave de recuperação e a senha gerada são copiadas fora do histórico da área de transferência.
 """
 
 from __future__ import annotations
@@ -8,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QGuiApplication, QPixmap
+from PySide6.QtGui import QFont, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QProgressDialog, QPushButton, QVBoxLayout)
 
@@ -16,7 +20,45 @@ import core
 import theme
 import vault
 
-MIN_LENGTH = 6          # senha do cofre: um pouco mais que a trava antiga (4), já que agora ela cifra as notas
+import passwords
+
+# Senha do cofre: as regras do Prumo (passwords.problem). Até a 0.5.0 bastavam 6 caracteres, e o arquivo de
+# chaves vai junto em toda cópia de segurança (OneDrive, pendrive), onde as senhas podem ser testadas fora do app.
+MIN_LENGTH = passwords.MIN_LENGTH
+
+# Senha fraca digitada nesta abertura (cofre criado antes da 0.5.1): a janela sugere trocar, uma vez.
+_weak = {"reason": None, "declined": False}
+
+
+def note_password(password: str) -> None:
+    """Chamada depois de destrancar com a senha: guarda o motivo se ela não passa nas regras de hoje."""
+    _weak["reason"] = passwords.problem(password)
+
+
+def suggest_stronger(parent, v) -> None:
+    """Depois de destrancar com uma senha fraca: sugere trocar (uma vez por abertura do app)."""
+    reason, _weak["reason"] = _weak["reason"], None
+    if not reason or _weak["declined"] or v is None or not v.unlocked:
+        return
+    box = QMessageBox(parent)
+    box.setWindowTitle("Senha do cofre")
+    box.setText("A senha do cofre é fraca para proteger as notas.")
+    box.setInformativeText(f"{reason}\n\nO arquivo de chaves do cofre vai junto em toda cópia de segurança; quem "
+                           "pegar a cópia pode testar senhas fora do Got It!. Trocar a senha é rápido: as notas não "
+                           "precisam ser cifradas de novo.")
+    later = box.addButton("Depois", QMessageBox.ButtonRole.RejectRole)
+    now = box.addButton("Trocar agora", QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(now)
+    box.exec()
+    if box.clickedButton() is not now:
+        _weak["declined"] = True
+        return
+    pw = ask_new_password(parent, "Nova senha do cofre")
+    if pw:
+        _busy(v.change_password, pw)
+        QMessageBox.information(parent, "Senha do cofre", "Senha trocada. As notas não precisaram ser cifradas de novo.")
+    else:
+        _weak["declined"] = True
 
 
 def _muted(text: str) -> QLabel:
@@ -83,6 +125,7 @@ class UnlockDialog(QDialog):
             self.error.setText(str(exc))
             return
         if ok:
+            note_password(pw)
             self.accept()
         else:
             self.error.setText("Senha incorreta.")
@@ -141,6 +184,8 @@ def recovery_unlock(parent, v: vault.Vault) -> bool:
 
 
 class NewPasswordDialog(QDialog):
+    """Senha nova do cofre, duas vezes, com as regras do Prumo (passwords.problem) e o gerador."""
+
     def __init__(self, parent, title: str, intro: str | None = None):
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -154,9 +199,25 @@ class NewPasswordDialog(QDialog):
             e.setPlaceholderText(ph)
             e.setAccessibleName(ph)
             lay.addWidget(e)
+        tools = QHBoxLayout()
+        self.show_box = QCheckBox("Mostrar a senha")
+        self.show_box.toggled.connect(lambda on: [e.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
+                                                  for e in (self.pw1, self.pw2)])
+        gen = QPushButton("Gerar senha")
+        gen.setToolTip("Cria uma senha aleatória e a copia (fora do histórico da área de transferência, por 1 minuto)")
+        gen.clicked.connect(self._generate)
+        tools.addWidget(self.show_box)
+        tools.addStretch()
+        tools.addWidget(gen)
+        lay.addLayout(tools)
+        self.strength = _muted(passwords.strength("")[0])
+        lay.addWidget(self.strength)
         self.info = QLabel("")
+        self.info.setWordWrap(True)
         self.info.setStyleSheet(f"color: {theme.DANGER};")
         lay.addWidget(self.info)
+        lay.addWidget(_muted("Guarde a senha num gerenciador de senhas. Sem a senha e sem a chave de recuperação, "
+                             "ninguém abre as notas, nem a Color Software."))
         row = QHBoxLayout()
         row.addStretch()
         cancel = QPushButton("Cancelar")
@@ -171,15 +232,27 @@ class NewPasswordDialog(QDialog):
         self.pw1.textChanged.connect(self._check)
         self.pw2.textChanged.connect(self._check)
         self.pw2.returnPressed.connect(lambda: self.ok.isEnabled() and self._accept())
-        self.resize(400, 0)
+        self.resize(420, 0)
+
+    def _generate(self):
+        pw = passwords.generate()
+        self.pw1.setText(pw)
+        self.pw2.setText(pw)
+        self.show_box.setChecked(True)
+        passwords.copy_secret(pw)
 
     def _check(self):
         a, b = self.pw1.text(), self.pw2.text()
-        self.info.setText(f"Use pelo menos {MIN_LENGTH} caracteres." if a and len(a) < MIN_LENGTH else
-                          "As senhas não são iguais." if b and a != b else "")
-        self.ok.setEnabled(len(a) >= MIN_LENGTH and a == b)
+        msg = passwords.problem(a) if a else None
+        if not msg and b and a != b:
+            msg = "As senhas não são iguais."
+        self.info.setText(msg or "")
+        self.strength.setText(passwords.strength(a)[0])
+        self.ok.setEnabled(bool(a) and a == b and msg is None)
 
     def _accept(self):
+        if passwords.problem(self.pw1.text()) or self.pw1.text() != self.pw2.text():
+            return
         self.password = self.pw1.text()
         self.accept()
 
@@ -221,7 +294,7 @@ class RecoveryKeyDialog(QDialog):
         lay.addWidget(self.ok, 0, Qt.AlignmentFlag.AlignRight)
         self.done_box.toggled.connect(self.ok.setEnabled)
         self.ok.clicked.connect(self.accept)
-        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(code))
+        copy.clicked.connect(lambda: passwords.copy_secret(code))      # fora do Win+V e da nuvem; some em 1 min
         save.clicked.connect(self._save)
 
     def _save(self):
@@ -321,8 +394,15 @@ class OfferDialog(QDialog):
             if not (self.verify and self.verify(a)):
                 self.info.setText("Senha incorreta.")
                 return
-        elif len(a) < MIN_LENGTH:
-            self.info.setText(f"Use pelo menos {MIN_LENGTH} caracteres.")
+            reason = passwords.problem(a)
+            if reason:                       # a senha da trava (mínimo 4) não basta para cifrar as notas
+                a = ask_new_password(self, "Senha do cofre",
+                                     f"A senha atual do Got It! é fraca para cifrar as notas. {reason} "
+                                     "Crie a senha do cofre: ela passa a abrir o Got It!.")
+                if not a:
+                    return
+        elif passwords.problem(a):
+            self.info.setText(passwords.problem(a))
             return
         elif a != b:
             self.info.setText("As senhas não são iguais.")

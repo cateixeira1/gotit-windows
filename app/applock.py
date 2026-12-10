@@ -294,6 +294,9 @@ class AppLock(QObject):
         if self.verify(password):
             self.settings.setValue(K_FAILS, 0)
             self.settings.setValue(K_WAIT, 0)
+            if self.sealed:                       # 0.5.1: senha antiga fraca? a janela sugere trocar
+                import vault_ui
+                vault_ui.note_password(password)
             return True
         fails += 1
         self.settings.setValue(K_FAILS, fails)
@@ -522,6 +525,12 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
             if not ask_current("Ligar o cofre"):
                 return
             text = getattr(dialog, "_last_password", None)
+            import passwords
+            reason = passwords.problem(text) if text else None
+            if reason:                            # 0.5.1: a senha da trava (mínimo 4) não basta para o cofre
+                text = vault_ui.ask_new_password(dialog, "Senha do cofre",
+                                                 f"A senha atual do Got It! é fraca para cifrar as notas. {reason} "
+                                                 "Crie a senha do cofre: ela passa a abrir o Got It!.")
         else:
             text = vault_ui.ask_new_password(dialog, "Senha do cofre",
                                              "Esta senha abre o Got It! e cifra as notas. Guarde-a bem.")
