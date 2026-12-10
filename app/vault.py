@@ -377,6 +377,8 @@ class Vault:
         wrapped = self._cipher("midias").encrypt(wrap_nonce, file_key, prefix)
         if isinstance(source, (bytes, bytearray, memoryview)):
             size = len(source)
+        elif hasattr(source, "read"):              # objeto de arquivo com .size (troca cifrada, 0.5.3)
+            size = int(source.size)
         else:
             size = os.path.getsize(source)
         meta["size"] = size
@@ -396,6 +398,12 @@ class Vault:
                 view = memoryview(source)
                 for i in range(n):
                     out.write(aes.encrypt(_chunk_nonce(i, i == n - 1), bytes(view[i * CHUNK:(i + 1) * CHUNK]), file_id))
+            elif hasattr(source, "read"):
+                for i in range(n):
+                    piece = source.read(CHUNK)
+                    if len(piece) != min(CHUNK, size - i * CHUNK):
+                        raise VaultError("A mídia mudou enquanto era guardada no cofre.")
+                    out.write(aes.encrypt(_chunk_nonce(i, i == n - 1), piece, file_id))
             else:
                 with open(source, "rb") as f:
                     for i in range(n):

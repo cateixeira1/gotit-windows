@@ -169,8 +169,9 @@ class Cleaner(QObject):
         try:
             ext = store.asset_ext(digest)
             kind = kind_of(Path("x" + ext))
-            # o leitor isolado recebe a mídia decifrada (bytes pelo canal, ou uma cópia na pasta de troca dele)
-            source = (lambda dest: store.export_asset(digest, dest))
+            # o leitor isolado recebe a mídia decifrada pelo canal (imagens, PDFs) ou, para áudio e vídeo, numa cópia
+            # na pasta de troca dele, cifrada com uma chave de uso único (0.5.3, GW-2)
+            source = reader.Asset(lambda: store.open_asset(digest))
             if job == "info":
                 return self._info(digest, source, ext, kind)
             if kind == "image":
@@ -211,15 +212,8 @@ class Cleaner(QObject):
         def progress(done, total, _msg=None):
             if total:
                 self.progress.emit(digest, min(1.0, done / total))
-        tmp_dir = self.store.data_dir / "tmp"
-        tmp, duration = reader.media_clean(source, kind, tmp_dir, progress, ext=ext)
-        try:
-            clean = self.store.import_asset(tmp, ".mp4" if kind == "video" else ".m4a")
-        finally:
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
+        # a cópia reconvertida vai da troca cifrada direto para a biblioteca (sem dados\tmp às claras: 0.5.3, GW-2)
+        clean, duration = reader.media_clean(source, kind, self.store, progress, ext=ext)
         return Result(digest, "ok", clean, extra={"duration": duration})
 
     def _info(self, digest: str, source, ext: str, kind: str | None) -> Result:

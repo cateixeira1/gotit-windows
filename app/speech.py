@@ -32,8 +32,8 @@ def load(window):
 
 def decode(path, on_progress=None, ext: str | None = None) -> "np.ndarray":
     """Áudio em 16 kHz mono (float32), decodificado no leitor isolado (0.3.0): o FFmpeg não lê o arquivo
-    recebido neste processo; a transcrição só recebe as amostras. `path` pode ser uma função que grava a
-    mídia (decifrada, com o cofre) na pasta de troca do leitor."""
+    recebido neste processo; a transcrição só recebe as amostras. `path` pode ser um reader.Asset (mídia da
+    biblioteca), que vai cifrado para a pasta de troca do leitor."""
     import reader
     return reader.audio_pcm(path, on_progress, ext=ext)
 
@@ -142,7 +142,9 @@ class TranscribeDialog(QDialog):
         self.window.settings.setValue("transcriptionPlace", self.place.currentData())
         self.go.setEnabled(False)
         self.bar.show()
-        self.job = Job(self.window, lambda dest: store.export_asset(digest, dest), code)
+        import reader
+        # a mídia vai à troca do leitor cifrada com chave de uso único, sem cópia decifrada no disco (0.5.3, GW-2)
+        self.job = Job(self.window, reader.Asset(lambda: store.open_asset(digest)), code)
         self.job.ext = store.asset_ext(digest)
         self.job.progress.connect(self._progress, Qt.ConnectionType.QueuedConnection)
         self.job.done.connect(self._done, Qt.ConnectionType.QueuedConnection)

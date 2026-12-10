@@ -95,6 +95,45 @@ def exchange_path(name) -> str:
     return os.path.join(tempfile.gettempdir(), EXCHANGE, name)
 
 
+def _troca_key(a) -> bytes | None:
+    """Chave de uso único da troca cifrada (0.5.3, GW-2), mandada pela janela no pedido."""
+    k = a.get("key")
+    if k is None:
+        return None
+    if not isinstance(k, str) or len(k) != 64:
+        raise ValueError("chave da troca inválida")
+    return bytes.fromhex(k)
+
+
+def exchange_input(a):
+    """O arquivo de entrada da troca: decifrado aos pedaços na memória (objeto de arquivo para o PyAV), ou o
+    caminho, quando a janela não mandou chave (testes antigos)."""
+    path = exchange_path(a.get("name"))
+    key = _troca_key(a)
+    if key is None:
+        return path
+    import trocacifra
+    return trocacifra.Reader(path, key)
+
+
+def _close(f) -> None:
+    """Fecha o arquivo da troca cifrada (no Windows, um arquivo aberto não pode ser apagado pela janela)."""
+    if not isinstance(f, str):
+        try:
+            f.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def exchange_output(a):
+    path = exchange_path(a.get("out"))
+    key = _troca_key(a)
+    if key is None:
+        return path
+    import trocacifra
+    return trocacifra.Writer(path, key)
+
+
 # --- Operações -------------------------------------------------------------------------------------
 
 def op_ping(st, h, a, blobs):
@@ -227,9 +266,16 @@ def _duration(container) -> float:
 def op_media_info(st, h, a, blobs):
     """Duração e, para vídeo, a capa (primeiro quadro, de pé, até 960 px) em pixels RGB."""
     import av
-    path = exchange_path(a.get("name"))
+    src = exchange_input(a)
+    try:
+        return _media_info(av, src, a)
+    finally:
+        _close(src)
+
+
+def _media_info(av, src, a):
     out = []
-    with av.open(path) as c:
+    with av.open(src) as c:
         video = next((s for s in c.streams if s.type == "video"), None)
         audio = next((s for s in c.streams if s.type == "audio"), None)
         info = {"duration": _duration(c), "video": video is not None, "audio": audio is not None}
@@ -282,8 +328,18 @@ def op_media_clean(st, h, a, blobs):
     áudio AAC em M4A. É ela que a janela toca; o original fica guardado e só sai em "Exportar".
     """
     import av
-    src = exchange_path(a.get("name"))
-    dst = exchange_path(a.get("out"))
+    src = exchange_input(a)
+    try:
+        dst = exchange_output(a)
+        try:
+            return _media_clean(st, av, src, dst, a)
+        finally:
+            _close(dst)
+    finally:
+        _close(src)
+
+
+def _media_clean(st, av, src, dst, a):
     want_video = a.get("kind") == "video"
     last = time.monotonic()
     with av.open(src) as inp:
@@ -344,13 +400,25 @@ def op_media_clean(st, h, a, blobs):
                 for f in resampler.resample(None):
                     out.mux(aout.encode(f))
                 out.mux(aout.encode(None))
-    return {"duration": total, "video": vout is not None, "size": os.path.getsize(dst)}, []
+    if isinstance(dst, str):
+        size = os.path.getsize(dst)
+    else:
+        dst.close()
+        size = dst.size
+    return {"duration": total, "video": vout is not None, "size": size}, []
 
 
 def op_audio_pcm(st, h, a, blobs):
     """O áudio em 16 kHz, mono, 16 bits (o que a transcrição usa)."""
     import av
-    path = exchange_path(a.get("name"))
+    path = exchange_input(a)
+    try:
+        return _audio_pcm(st, av, path)
+    finally:
+        _close(path)
+
+
+def _audio_pcm(st, av, path):
     chunks = []
     total = 0
     last = time.monotonic()

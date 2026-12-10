@@ -748,6 +748,9 @@ class Store:
         tmp = dest.with_suffix(dest.suffix + ".tmp")
         if isinstance(source, (bytes, bytearray, memoryview)):
             tmp.write_bytes(source)
+        elif hasattr(source, "read"):
+            with open(tmp, "wb") as out:
+                shutil.copyfileobj(source, out, 1 << 20)
         else:
             shutil.copyfile(source, tmp)
         os.replace(tmp, dest)
@@ -764,6 +767,21 @@ class Store:
         if self.asset_path(digest):
             return digest
         self._write_asset(digest, source, (ext or source.suffix or "").lower())
+        return digest
+
+    def import_stream(self, f, ext: str) -> str:
+        """Como import_asset, mas de um objeto de arquivo com seek e .size (a resposta do leitor isolado, lida da
+        troca cifrada: 0.5.3, GW-2). Com o cofre, o conteúdo vai direto para o arquivo cifrado, sem cópia às
+        claras no disco. Devolve o SHA-256."""
+        h = hashlib.sha256()
+        f.seek(0)
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+        digest = h.hexdigest()
+        if self.asset_path(digest):
+            return digest
+        f.seek(0)
+        self._write_asset(digest, f, ext.lower())
         return digest
 
     def import_bytes(self, data: bytes, ext: str) -> str:

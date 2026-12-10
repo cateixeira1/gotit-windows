@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import os
 import secrets
-import shutil
 import threading
 from pathlib import Path
 
 import sandbox
+import trocacifra
 from sandbox import SandboxCrashed, SandboxError, SandboxTimeout  # noqa: F401  (usados por quem importa)
 
 MAX_IMAGE_PIXELS = 100_000_000
@@ -96,21 +96,43 @@ def pdf_text(path, limit_pages: int = 50, name: str = "batch") -> str:
 
 # --- áudio e vídeo -------------------------------------------------------------------------------
 
+class Asset:
+    """Uma mídia da biblioteca como fonte para o leitor: `opener()` devolve a mídia aberta (vault.SealedFile ou
+    store.PlainFile, com .size e .read_at). Com o cofre, ela vai do arquivo cifrado da biblioteca direto para a
+    troca cifrada, sem passar decifrada pelo disco (0.5.3, GW-2)."""
+
+    def __init__(self, opener):
+        self.opener = opener
+
+
 class _Exchange:
-    """Uma cópia do arquivo na pasta de troca, apagada no fim (com ou sem erro)."""
+    """
+    Uma cópia do arquivo na pasta de troca, apagada no fim (com ou sem erro). Desde a 0.5.3 (GW-2), a cópia e a
+    resposta do leitor ficam cifradas com uma chave de uso único (trocacifra), que vai ao leitor pelo canal.
+    """
 
     def __init__(self, source, worker: sandbox.Worker, ext: str | None = None):
-        """`source`: caminho, ou uma função que grava o arquivo no caminho dado (com `ext`)."""
+        """`source`: caminho, ou `Asset` (mídia da biblioteca)."""
         level = worker.ensure_started()
         self.dir = sandbox.exchange_dir(level)
         tag = secrets.token_hex(8)
-        ext = ext if ext is not None else (Path(source).suffix.lower() if source is not None and not callable(source) else "")
+        if ext is None:
+            ext = Path(source).suffix.lower() if isinstance(source, (str, os.PathLike)) else ""
         self.name = f"e-{tag}{ext[:8]}" if source is not None else None
         self.out = f"s-{tag}.mp4"
-        if callable(source):                  # mídia do cofre: decifrada direto na pasta de troca
-            source(self.dir / self.name)
-        elif source is not None:
-            shutil.copyfile(source, self.dir / self.name)
+        self.key = trocacifra.new_key()
+        try:
+            if isinstance(source, Asset):
+                with source.opener() as f:
+                    trocacifra.write_from(self.dir / self.name, self.key, f)
+            elif source is not None:
+                trocacifra.write_from(self.dir / self.name, self.key, source)
+        except BaseException:
+            self.__exit__()
+            raise
+
+    def args(self, **extra) -> dict:
+        return {"name": self.name, "key": self.key.hex(), **extra}
 
     def __enter__(self):
         return self
@@ -129,7 +151,7 @@ def media_info(path, frame: bool = True, ext: str | None = None) -> dict:
     w = sandbox.worker("batch")
     with sandbox.serialized(w):
         with _Exchange(path, w, ext) as ex:
-            head, blobs = w.call("media_info", {"name": ex.name, "frame": bool(frame)}, timeout=MEDIA_INFO_TIMEOUT)
+            head, blobs = w.call("media_info", ex.args(frame=bool(frame)), timeout=MEDIA_INFO_TIMEOUT)
     info = {"duration": _num(head.get("duration", 0), 0, 1e7), "video": bool(head.get("video")),
             "audio": bool(head.get("audio")), "poster": None}
     if blobs:
@@ -141,25 +163,28 @@ def media_info(path, frame: bool = True, ext: str | None = None) -> dict:
     return info
 
 
-def media_clean(path, kind: str, dest_dir: Path, on_progress=None, ext: str | None = None) -> tuple[Path, float]:
-    """Reconverte o áudio ou vídeo no leitor isolado. Devolve (arquivo novo em dest_dir, duração)."""
+def media_clean(path, kind: str, store, on_progress=None, ext: str | None = None) -> tuple[str, float]:
+    """Reconverte o áudio ou vídeo no leitor isolado e guarda a cópia nova na biblioteca (cifrada, com o cofre),
+    lida direto da troca cifrada. Devolve (SHA-256 da cópia nova, duração)."""
     w = sandbox.worker("batch")
     with sandbox.serialized(w):
         with _Exchange(path, w, ext) as ex:
-            head, _ = w.call("media_clean", {"name": ex.name, "out": ex.out, "kind": kind},
+            head, _ = w.call("media_clean", ex.args(out=ex.out, kind=kind),
                              timeout=MEDIA_CLEAN_TIMEOUT, on_progress=on_progress)
             duration = _num(head.get("duration", 0), 0, 1e7)
             produced = ex.dir / ex.out
             if not produced.is_file() or produced.is_symlink():
                 raise SandboxError(BAD, "protocol")
-            with open(produced, "rb") as f:
-                sig = f.read(12)
-            if sig[4:8] != b"ftyp":                       # MP4/M4A de verdade
-                raise SandboxError(BAD, "protocol")
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            target = dest_dir / f"{secrets.token_hex(8)}.part"
-            shutil.copyfile(produced, target)
-    return target, duration
+            try:
+                with trocacifra.Reader(produced, ex.key) as f:
+                    if f.size != _num(head.get("size"), 12, 1 << 40, int):
+                        raise SandboxError(BAD, "protocol")
+                    if f.read(12)[4:8] != b"ftyp":            # MP4/M4A de verdade
+                        raise SandboxError(BAD, "protocol")
+                    digest = store.import_stream(f, ".mp4" if kind == "video" else ".m4a")
+            except trocacifra.TrocaError:
+                raise SandboxError(BAD, "protocol") from None
+    return digest, duration
 
 
 def audio_pcm(path, on_progress=None, ext: str | None = None):
@@ -168,7 +193,7 @@ def audio_pcm(path, on_progress=None, ext: str | None = None):
     w = sandbox.worker("batch")
     with sandbox.serialized(w):
         with _Exchange(path, w, ext) as ex:
-            head, blobs = w.call("audio_pcm", {"name": ex.name}, timeout=PCM_TIMEOUT, on_progress=on_progress)
+            head, blobs = w.call("audio_pcm", ex.args(), timeout=PCM_TIMEOUT, on_progress=on_progress)
     n = _num(head.get("samples"), 0, 6 * 3600 * 16000, int)
     if len(blobs) != 1 or len(blobs[0]) != n * 2:
         raise SandboxError(BAD, "protocol")

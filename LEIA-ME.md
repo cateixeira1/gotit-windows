@@ -11,6 +11,13 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.5.3 (Word + envios + mídia do cofre)
+- Junta a 0.5.2 (Word) com as correções dos envios cifrados: código de conferência maior (a impressão de cada
+  cartão) e envios grandes lidos e gravados aos blocos, até 1 GiB.
+- Com o cofre ligado, vídeos e áudios não passam mais decifrados pelo disco quando o leitor isolado os confere,
+  converte ou prepara para a transcrição: a pasta de troca do leitor recebe só uma cópia cifrada com uma chave de
+  uso único, e o resultado vai direto para o cofre (a pasta dados\tmp deixou de ser usada nisso).
+
 ### Novidades da 0.5.2 (Word, sobre a 0.5.1)
 - Tudo o que veio na 0.4.1 (abaixo) passa a valer junto com o cofre de envios da 0.5.x.
 - O .docx aberto com o Got It! já aberto usa o mesmo canal de "uma janela só" dos envios do Prumo, que confere se o
