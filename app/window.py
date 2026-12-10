@@ -169,7 +169,7 @@ class MainWindow(QMainWindow):
         self.assets.cleaner.paused = False
         self.sidebar.refresh()
         import vault_ui
-        QTimer.singleShot(600, lambda: vault_ui.suggest_stronger(self, self.store.vault))
+        QTimer.singleShot(600, self, lambda: vault_ui.suggest_stronger(self, self.store.vault))   # some com a janela
         last = self.store.last_opened()
         if last:
             self.open_note(last)
@@ -228,7 +228,7 @@ class MainWindow(QMainWindow):
     def start(self) -> None:
         if self.store.sealed:                 # 0.5.1: destrancado agora com uma senha fraca? sugere trocar
             import vault_ui
-            QTimer.singleShot(800, lambda: vault_ui.suggest_stronger(self, self.store.vault))
+            QTimer.singleShot(800, self, lambda: vault_ui.suggest_stronger(self, self.store.vault))
         if not self.store.sealed and str(self.settings.value("vaultOffered", "false")).lower() != "true":
             import vault_ui
             QTimer.singleShot(400, lambda: vault_ui.offer(self))        # 0.4.0: o cofre oferecido uma vez

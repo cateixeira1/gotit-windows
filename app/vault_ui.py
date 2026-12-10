@@ -40,6 +40,8 @@ def suggest_stronger(parent, v) -> None:
     reason, _weak["reason"] = _weak["reason"], None
     if not reason or _weak["declined"] or v is None or not v.unlocked:
         return
+    if parent is not None and (not parent.isVisible() or getattr(getattr(parent, "lock", None), "is_locked", False)):
+        return                              # janela fechada ou trancada de novo antes da pergunta
     box = QMessageBox(parent)
     box.setWindowTitle("Senha do cofre")
     box.setText("A senha do cofre é fraca para proteger as notas.")

@@ -18,6 +18,16 @@ def qapp():
     yield app
 
 
+@pytest.fixture(autouse=True)
+def _no_weak_password_prompt():
+    """0.5.1: depois de destrancar com senha fraca, a janela pergunta (caixa modal) se quer trocar. Os testes usam
+    senhas curtas de propósito; a pergunta só aparece nos testes que a ligam (tests/test_v051.py)."""
+    import vault_ui
+    vault_ui._weak.update(reason=None, declined=True)
+    yield
+    vault_ui._weak.update(reason=None, declined=True)
+
+
 @pytest.fixture
 def window(qapp, tmp_path, monkeypatch):
     from PySide6.QtCore import QSettings
