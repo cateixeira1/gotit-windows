@@ -264,6 +264,12 @@ def main() -> int:
         return self_test(args.self_test)
     _app_id()
     app = make_app(hardening.qt_argv())
+    # 0.5.0: envio cifrado do Prumo aberto pelo Windows: com o Got It! já aberto, vai para a janela dele
+    files = [os.path.abspath(f) for f in args.files if not f.startswith("-")]
+    if not args.demo and not args.screen:
+        import instance
+        if instance.hand_over(files):
+            return 0
     data = args.data
     if args.demo:
         import demo
@@ -290,6 +296,11 @@ def main() -> int:
         return app.exec()
     win.show()
     win.start()
+    import instance
+    from PySide6.QtCore import QTimer
+    win._instance_server = instance.start_server(win, lambda paths: QTimer.singleShot(0, lambda: win.handle_external(paths)))
+    if files:
+        QTimer.singleShot(300, lambda: win.handle_external(files))
     return app.exec()
 
 

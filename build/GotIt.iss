@@ -1,7 +1,7 @@
 ﻿; Instalador do Got It! para Windows (Inno Setup 6.3+ ou 7). Gerado pelo build.ps1.
 
 #define AppName "Got It!"
-#define AppVersion "0.4.0"
+#define AppVersion "0.5.0"
 #define AppExe "GotIt.exe"
 
 [Setup]
@@ -46,6 +46,13 @@ Source: "..\dist\GotIt\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 ; e a barra de tarefas mostra o ícone do Got It!.
 Name: "{autoprograms}\Got It!"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; AppUserModelID: "ColorSoftware.GotIt"
 Name: "{autodesktop}\Got It!"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; AppUserModelID: "ColorSoftware.GotIt"; Tasks: desktopicon
+
+[Registry]
+; 0.5.0: envio cifrado do Prumo PDF (.gotitenv) abre no Got It!, que guarda o PDF no cofre numa nota nova.
+Root: HKA; Subkey: "Software\Classes\.gotitenv"; ValueType: string; ValueName: ""; ValueData: "GotIt.Envelope"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\GotIt.Envelope"; ValueType: string; ValueName: ""; ValueData: "Envio cifrado para o Got It!"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\GotIt.Envelope\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\GotIt.Envelope\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
 
 [Run]
 ; Leitor isolado (0.3.0): o AppContainer só lê pastas liberadas para "todos os pacotes de aplicativo" (como

@@ -11,6 +11,13 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.5.0 (envios cifrados com o Prumo PDF)
+- **Conectar ao Prumo PDF** (uma vez só): com o cofre ligado nos dois apps, escolha Ajustes › Segurança › **Conectar ao Prumo PDF…** no Got It! e Ajustes › Cofre › **Conectar ao Got It!…** no Prumo PDF 1.23 ou mais novo. Os dois mostram o mesmo código de 24 algarismos: confirme só se for igual.
+- **Exportar para o Prumo PDF**, com o Prumo conectado, faz o PDF da nota na memória e o manda cifrado para o cofre do Prumo (`Documentos\Color Software\Envios cifrados`, arquivo `.prumoenv`). O Windows abre o envio no Prumo, inclusive o da Microsoft Store, e o Prumo guarda o PDF no cofre dele. Nenhum PDF fica às claras no disco. Com o cofre e sem a conexão, o Got It! pergunta antes de exportar sem cifra.
+- **Envios do Prumo** (`.gotitenv`) abertos no Got It! viram uma nota nova com o PDF, guardado no cofre; o arquivo do envio é apagado. Com o Got It! bloqueado, o envio espera a senha.
+- Só abre envio de um cofre conectado, com a assinatura conferida; qualquer alteração no arquivo é recusada. Formato em `docs/envelope-color-v1.md`.
+- O Got It! passa a ter uma janela só: um envio aberto com o Got It! já aberto vai para a janela que existe.
+
 ### Novidades da 0.4.0 (segurança, etapa 3: o cofre)
 - **Cofre**: as notas, os títulos, os nomes das pastas, as imagens, os PDFs, os áudios, os vídeos, as miniaturas da lista e o índice da busca ficam cifrados no disco (AES-256-GCM). Sem a senha, quem copiar a pasta do Got It! (ou o disco inteiro) vê só dados embaralhados. O formato é o mesmo do cofre do Prumo PDF.
 - **Ligar o cofre**: na primeira abertura da 0.4.0 o Got It! oferece o cofre (já marcado). Também dá para ligar em Ajustes › Segurança › **Ligar o cofre…**. As notas que já existem passam para o cofre na hora; numa biblioteca grande isso leva alguns minutos.

@@ -1551,13 +1551,24 @@ class Editor(QWidget):
         self.insert_qimage(md.imageData(), at=at)
 
     def insert_pdf(self, path: Path, at=None) -> None:
-        digest = self._import_original(path)
+        self._insert_pdf_digest(self._import_original(path), path.name, path.stem, at)
+
+    def insert_pdf_bytes(self, data: bytes, caption: str, zone: str | None = None, at=None) -> bool:
+        """PDF que chegou na memória (0.5.0: envio cifrado do Prumo): entra na biblioteca sem passar pelo disco
+        às claras (com o cofre, a mídia é gravada cifrada)."""
+        digest = self.store.import_bytes(data, ".pdf")
+        if zone:
+            self.store.set_zone(digest, zone)
+        return self._insert_pdf_digest(digest, f"{caption}.pdf", caption, at)
+
+    def _insert_pdf_digest(self, digest: str, name: str, caption: str, at=None) -> bool:
         if not self.assets.pdf_page_count(digest):        # aberto no leitor isolado
-            self._unsafe_toast(f"o PDF {path.name}", self.assets.state(digest))
-            return
+            self._unsafe_toast(f"o PDF {name}", self.assets.state(digest))
+            return False
         pw, ph = self.assets.pdf_page_size(digest, 0)
         w = 190.0
-        self._add("pdf", w, w * ph / pw, "PDF", at=at, asset=digest, caption=path.stem, page=0)
+        self._add("pdf", w, w * ph / pw, "PDF", at=at, asset=digest, caption=caption, page=0)
+        return True
 
     def annotate_pdf(self, digest: str, name: str) -> None:
         """Cada página do PDF vira uma página da nota, com o PDF por baixo, para escrever,
@@ -3095,9 +3106,41 @@ class Editor(QWidget):
 
     def export_to_prumo(self) -> None:
         """A nota em PDF, aberta no Prumo PDF para trabalhar lá. Sem o Prumo instalado, a página
-        dele na Microsoft Store."""
+        dele na Microsoft Store.
+
+        0.5.0: com o cofre ligado e o Prumo conectado (Ajustes › Segurança › Conectar ao Prumo PDF), o PDF é
+        feito na memória e sai cifrado para o cofre do Prumo (exchange_ui.send_pdf); o Windows abre o envio
+        pelo tipo de arquivo, o que serve também para o Prumo da Microsoft Store. Com o cofre e sem a conexão,
+        o Got It! pergunta antes de deixar um PDF às claras em Documentos."""
         if self.scene is None:
             return
+        import exchange_ui
+        if self.store.sealed:
+            if exchange_ui.partner(self.window) is None:
+                box = QMessageBox(self)
+                box.setWindowTitle("Exportar para o Prumo PDF")
+                box.setText("O cofre do Got It! ainda não está conectado ao do Prumo PDF. Conectados, a nota vai "
+                            "cifrada; sem a conexão, o PDF fica em Documentos como um arquivo comum, sem proteção.")
+                box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+                plain = box.addButton("Exportar sem cifra", QMessageBox.ButtonRole.DestructiveRole)
+                link = box.addButton("Conectar ao Prumo PDF…", QMessageBox.ButtonRole.AcceptRole)
+                box.setDefaultButton(link)
+                box.exec()
+                if box.clickedButton() is link:
+                    if not exchange_ui.connect(self.window, self):
+                        return
+                elif box.clickedButton() is not plain:      # Cancelar ou fechar
+                    return
+            if exchange_ui.partner(self.window) is not None:
+                self.save_now()
+                title = self.doc.get("title") or "Nota"
+                try:
+                    exchange_ui.send_pdf(self.window, self.export_pdf_bytes(), f"{title}.pdf")
+                except Exception as exc:  # noqa: BLE001 - mostra o erro em vez de fechar o app
+                    QMessageBox.warning(self, "Prumo PDF", f"Não foi possível mandar a nota ao Prumo PDF: {exc}")
+                    return
+                self.toast("Nota mandada ao Prumo PDF, cifrada para o cofre dele.", 4500)
+                return
         import prumo
         exe = prumo.find()
         if exe is None:
@@ -3113,7 +3156,17 @@ class Editor(QWidget):
         else:
             QMessageBox.warning(self, "Prumo PDF", f"Não consegui abrir o Prumo PDF. O PDF foi salvo em:\n{dest}")
 
-    def export_pdf_to(self, dest: str) -> None:
+    def export_pdf_bytes(self) -> bytes:
+        """A nota em PDF, só na memória (0.5.0: para o envio cifrado ao Prumo)."""
+        from PySide6.QtCore import QBuffer, QIODevice
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        self.export_pdf_to(buf)
+        buf.close()
+        return bytes(buf.data())
+
+    def export_pdf_to(self, dest) -> None:
+        """`dest`: caminho do arquivo ou um QIODevice aberto para gravar."""
         sc = self.scene
         writer = QPdfWriter(dest)
         writer.setResolution(300)

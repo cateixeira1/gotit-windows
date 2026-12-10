@@ -171,6 +171,44 @@ class MainWindow(QMainWindow):
         if last:
             self.open_note(last)
         QTimer.singleShot(5000, self._sweep_media)
+        pending, self._pending_external = getattr(self, "_pending_external", []), []
+        if pending:
+            QTimer.singleShot(300, lambda: self.handle_external(pending))
+
+    # ------------------------------------------------------------------ envios cifrados do Prumo (0.5.0)
+    def handle_external(self, paths) -> None:
+        """Arquivos abertos pelo Windows (linha de comando ou outro GotIt.exe). Hoje: envios cifrados do Prumo
+        (.gotitenv). Trancado, eles esperam a senha."""
+        import exchange_ui
+        envelopes = [p for p in paths if exchange_ui.is_envelope(p)]
+        if not envelopes:
+            return
+        if self.lock.is_locked:
+            self._pending_external = list(getattr(self, "_pending_external", [])) + envelopes
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+            return
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        made = exchange_ui.receive(self, envelopes)
+        if made:
+            self.sidebar.refresh()
+            self.open_note(made[-1])
+            self.editor.toast("PDF recebido do Prumo PDF, guardado no cofre." if len(made) == 1 else
+                              f"{len(made)} PDFs recebidos do Prumo PDF, cada um numa nota nova.", 4500)
+
+    def note_from_pdf(self, data: bytes, title: str, zone: str | None = None) -> str | None:
+        """Uma nota nova com o PDF recebido (a mídia entra cifrada, com o cofre, e passa pelo leitor isolado)."""
+        doc = model.new_document(title[:200] or "PDF")
+        self.store.create(doc, self.sidebar.folder_id)
+        self.sidebar.browsing = None
+        self.open_note(doc["id"])
+        if self.editor.insert_pdf_bytes(data, title, zone):
+            self.editor.save_now()
+            return doc["id"]
+        return doc["id"]
 
     def _media_cleaned(self, digest: str) -> None:
         try:

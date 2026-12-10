@@ -443,6 +443,14 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
     for b in (seal, create, change, remove, recovery):
         row.addWidget(b)
     row.addStretch()
+    # 0.5.0: envios cifrados com o Prumo PDF (exchange_ui.py)
+    link_row = QHBoxLayout()
+    link = QPushButton("Conectar ao Prumo PDF…")
+    link_status = QLabel("")
+    link_status.setWordWrap(True)
+    link_status.setStyleSheet(f"color: {theme.MUTED};")
+    link_row.addWidget(link)
+    link_row.addWidget(link_status, 1)
     idle = QComboBox()
     for minutes, label in IDLE_OPTIONS:
         idle.addItem(label, minutes)
@@ -478,6 +486,10 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
                          "para cifrá-las com a senha.")
         seal.setVisible(not sealed)
         recovery.setVisible(sealed)
+        link.setVisible(sealed)
+        import exchange_ui
+        link_status.setText((exchange_ui.status_text(lock.window) or "") if sealed else "")
+        link_status.setVisible(sealed)
         create.setVisible(not on)
         change.setVisible(on)
         remove.setVisible(on and not sealed)
@@ -538,6 +550,12 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
             lock.set_password(None)
         refresh()
 
+    def do_link():
+        import exchange_ui
+        exchange_ui.connect(lock.window, dialog)
+        refresh()
+
+    link.clicked.connect(do_link)
     seal.clicked.connect(do_seal)
     recovery.clicked.connect(do_recovery)
     create.clicked.connect(do_create)
@@ -546,6 +564,7 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
     for w in (status,):
         v.addWidget(w)
     v.addLayout(row)
+    v.addLayout(link_row)
     v.addLayout(form)
     v.addWidget(hide)
     v.addWidget(hide_note)
