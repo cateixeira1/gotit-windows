@@ -1,7 +1,7 @@
 ﻿; Instalador do Got It! para Windows (Inno Setup 6.3+ ou 7). Gerado pelo build.ps1.
 
 #define AppName "Got It!"
-#define AppVersion "0.1.6"
+#define AppVersion "0.1.7"
 #define AppExe "GotIt.exe"
 
 [Setup]
@@ -46,6 +46,14 @@ Source: "..\dist\GotIt\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 ; e a barra de tarefas mostra o ícone do Got It!.
 Name: "{autoprograms}\Got It!"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; AppUserModelID: "ColorSoftware.GotIt"
 Name: "{autodesktop}\Got It!"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\{#AppExe}"; AppUserModelID: "ColorSoftware.GotIt"; Tasks: desktopicon
+
+[Registry]
+; "Abrir com › Got It!" nos arquivos do Word (não troca o programa padrão do .docx).
+Root: HKA; Subkey: "Software\Classes\GotIt.docx"; ValueType: string; ValueName: ""; ValueData: "Documento do Word"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\GotIt.docx\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\GotIt.docx\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "GotIt.docx"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".docx"; ValueData: ""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Abrir o Got It!"; Flags: nowait postinstall skipifsilent

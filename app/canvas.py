@@ -529,6 +529,11 @@ class CanvasScene(QGraphicsScene):
             doc.setHtml(story["html"])
             import wrap
             wrap.clean_floats(doc)          # quadros soltos que um colar antigo deixou no texto
+            import textfmt
+            textfmt.fix_heading_sizes(doc)  # o tamanho escolhido do título vale (não o do <h1> do Qt)
+            if "gotit-asset:" in story["html"]:
+                import docx_io
+                docx_io.attach_images(doc, self.assets)     # imagens no meio do texto (do Word)
         else:
             doc.setPlainText(story.get("text") or "")
         self.apply_page_format()

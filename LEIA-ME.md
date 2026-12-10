@@ -11,6 +11,14 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.1.7
+- **Documentos do Word (.docx)**: menu › **Abrir arquivo do Word… (Ctrl+O)**, arrastar o .docx para a janela ou, no Explorador, botão direito › **Abrir com › Got It!**. O arquivo vira uma nota, com fonte, tamanho, negrito, itálico, sublinhado, tachado, cores, marca-texto, alinhamento, recuos, espaçamentos, títulos, listas (com marcadores, numeradas e de tarefas ☐ ☑), tabelas (com células mescladas), imagens, links, tamanho da página, margens, cabeçalho, rodapé e número de página. Imagens soltas do Word viram imagens soltas na nota, no mesmo lugar.
+- **Salvar no arquivo do Word (Ctrl+S)** grava a nota de volta no mesmo .docx. Na primeira vez, o Got It! guarda uma cópia do original (“nome (original).docx”, na mesma pasta) e avisa se o arquivo tinha algo que ele não traz.
+- **Exportar como Word (.docx)…** (menu da nota) grava qualquer nota em .docx. Post-its, formas, caixas, imagens soltas e desenhos vão como imagens presas à página, no mesmo lugar.
+- Ainda não vêm do Word (o Got It! avisa ao abrir): comentários, controle de alterações (aparecem já aceitas), equações (ficam como texto), caixas de texto e formas do Word (o texto delas fica no parágrafo), gráficos/SmartArt e objetos incorporados. Notas de rodapé vão para o fim, em “Notas”. Arquivos .doc antigos precisam ser salvos como .docx no Word antes.
+- Títulos com tamanho próprio não crescem mais ao reabrir a nota.
+- O Got It! abre uma janela só: abrir um .docx com ele já aberto leva o arquivo para a janela que está aberta.
+
 ### Novidades da 0.1.6
 - **Copiar e colar perto de um objeto**: a cópia não leva mais o quadro invisível do contorno (colado, ele virava um espaço vazio que nunca saía). Notas com esses quadros antigos são limpas ao abrir.
 - **Primeira linha torta ao lado de um objeto**: a primeira letra digitada caía dentro do quadro do contorno; agora fica no parágrafo.

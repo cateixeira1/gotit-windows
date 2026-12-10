@@ -361,7 +361,8 @@ class Sidebar(QWidget):
         for icon, title, fn in (("plus", "Nova nota", self.window.new_note),
                                 ("simple", "Nova nota simples", self.window.new_simple_note),
                                 ("teia", "Nova Teia", lambda: self.window.new_teia([])),
-                                ("folder-plus", "Nova pasta", self.new_folder)):
+                                ("folder-plus", "Nova pasta", self.new_folder),
+                                ("word", "Abrir arquivo do Word… (Ctrl+O)", self.window.open_docx_dialog)):
             r = g.add(Row(icon, title))
             r.clicked.connect(fn)
         for f in self.store.folders(self.folder_id):

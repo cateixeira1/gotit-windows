@@ -174,6 +174,21 @@ class Store:
     def mark_opened(self, doc_id: str) -> None:
         self.db.execute("UPDATE documents SET opened_at=? WHERE id=?", (model.now_iso(), doc_id))
 
+    def notes_from_file(self, path: str) -> list[NoteInfo]:
+        """Notas (fora da Lixeira) abertas a partir deste arquivo do Word."""
+        want = str(path).casefold()
+        out = []
+        for r in self.db.execute("SELECT id, json FROM documents WHERE trashed_at IS NULL AND json LIKE '%\"source\"%'"):
+            try:
+                src = json.loads(r["json"]).get("source") or {}
+            except ValueError:
+                continue
+            if str(src.get("path") or "").casefold() == want:
+                info = self.info(r["id"])
+                if info:
+                    out.append(info)
+        return out
+
     def info(self, doc_id: str) -> NoteInfo | None:
         row = self.db.execute(
             "SELECT id, kind, title, created, updated, revision, folder_id, trashed_at FROM documents WHERE id=?",
