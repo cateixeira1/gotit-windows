@@ -462,8 +462,23 @@ def op_modules(st, h, a, blobs):
     return {"modules": sorted(m for m in ("PIL", "pypdfium2", "av") if m in sys.modules)}, []
 
 
+# Word ------------------------------------------------------------------------------------------
+
+def op_docx(st, h, a, blobs):
+    """
+    Um .docx recebido → modelo simples em JSON (texto, formatação, tabelas, listas, página) e as imagens
+    como bytes, num bloco só (os tamanhos vão em "images"). A janela confere o modelo e manda cada imagem
+    de volta para a operação "image" antes de usar.
+    """
+    import docx_parse
+    if len(blobs) != 1:
+        raise ValueError("documento ausente")
+    model, images = docx_parse.parse(bytes(blobs[0]))
+    return {"model": model, "images": [len(i) for i in images]}, ([b"".join(images)] if images else [])
+
+
 OPS = {
-    "ping": op_ping, "load": op_load, "drop": op_drop, "image": op_image, "pdf_info": op_pdf_info,
+    "ping": op_ping, "docx": op_docx, "load": op_load, "drop": op_drop, "image": op_image, "pdf_info": op_pdf_info,
     "pdf_render": op_pdf_render, "pdf_text": op_pdf_text, "media_info": op_media_info,
     "media_clean": op_media_clean, "audio_pcm": op_audio_pcm, "probe": op_probe, "crash": op_crash,
     "alloc": op_alloc, "modules": op_modules,

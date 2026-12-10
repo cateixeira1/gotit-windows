@@ -78,6 +78,16 @@ def self_test(report: str) -> int:
             result["checks"]["multimedia"] = True
         except Exception as e:
             result["checks"]["multimedia"] = f"ausente: {e}"
+        try:
+            import io
+            import docx
+            d = docx.Document()
+            d.add_paragraph("Got It!")
+            buf = io.BytesIO()
+            d.save(buf)
+            result["checks"]["docx"] = buf.tell() > 1000
+        except Exception as e:
+            result["checks"]["docx"] = f"erro: {type(e).__name__}"
         import mathink
         import mathsolve
         line = [[(10.0, 0.0), (12.0, 40.0)],                          # 1
@@ -169,6 +179,14 @@ def sandbox_check() -> dict:
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         QImage(40, 30, QImage.Format.Format_RGB32).save(buf, "JPG")
         out["image"] = list(reader.clean_image(bytes(ba.data()))[:2])
+        import docx                         # .docx de teste, aberto no leitor (0.4.1)
+        d = docx.Document()
+        d.add_paragraph("Got It!")
+        word = io.BytesIO()
+        d.save(word)
+        head, _ = sandbox.worker("batch").call("docx", {}, [word.getvalue()], timeout=60)
+        body = (head.get("model") or {}).get("body") or []
+        out["docx"] = bool(body) and body[0].get("c", [[None, ""]])[0][1] == "Got It!"
         import pypdfium2 as pdfium          # só para montar o PDF de teste (o leitor é quem abre)
         doc = pdfium.PdfDocument.new()
         doc.new_page(200, 300)
@@ -190,7 +208,7 @@ def sandbox_check() -> dict:
             probe.get(k) != "ok" for k in ("write", "list", "network", "process"))
         required = sys.platform == "win32" and getattr(sys, "frozen", False)
         out["isolated"] = bool(blocked and probe.get("appcontainer") is True)
-        out["ok"] = bool(out["image"] == [40, 30] and out["pdf"] and (out["isolated"] or not required))
+        out["ok"] = bool(out["image"] == [40, 30] and out["pdf"] and out["docx"] and (out["isolated"] or not required))
     except Exception as exc:
         out["ok"] = False
         out["error"] = repr(exc)
@@ -268,6 +286,10 @@ def main() -> int:
     if args.demo:
         import demo
         data = demo.build(Path(args.demo), keep=args.keep)
+    files = [str(Path(f).resolve()) for f in args.files if f.lower().endswith((".docx", ".doc"))]
+    plain_run = not (args.demo or args.screen or args.data)
+    if plain_run and _send_to_running(files):
+        return 0                       # o Got It! já estava aberto: ele abre o arquivo (antes da senha)
     v = None
     import vault
     folder = Path(data) if data else core.default_data_dir()
@@ -290,7 +312,73 @@ def main() -> int:
         return app.exec()
     win.show()
     win.start()
+    if plain_run:
+        _listen(win)
+    from PySide6.QtCore import QTimer
+    for f in files:
+        QTimer.singleShot(0, lambda f=f: win.open_docx(f))
     return app.exec()
+
+
+def _server_name() -> str:
+    import getpass
+    import hashlib
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = "user"
+    return "ColorSoftware.GotIt." + hashlib.sha256(user.encode("utf-8")).hexdigest()[:12]
+
+
+def _send_to_running(files: list[str]) -> bool:
+    """Uma janela só: abrir um .docx com o Got It! já aberto manda o arquivo para ele."""
+    from PySide6.QtNetwork import QLocalSocket
+    sock = QLocalSocket()
+    sock.connectToServer(_server_name())
+    if not sock.waitForConnected(400):
+        return False
+    sock.write(json.dumps(files).encode("utf-8") + b"\n")
+    sock.flush()
+    sock.waitForBytesWritten(1000)
+    sock.disconnectFromServer()
+    return True
+
+
+def _listen(win) -> None:
+    from PySide6.QtNetwork import QLocalServer
+    QLocalServer.removeServer(_server_name())          # sobra de um Got It! que fechou com erro
+    server = QLocalServer(win)
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)     # só a própria conta
+    if not server.listen(_server_name()):
+        return
+
+    def incoming():
+        sock = server.nextPendingConnection()
+        if sock is None:
+            return
+        buf = bytearray()
+
+        def read():
+            buf.extend(bytes(sock.readAll().data()))
+            if len(buf) > 64 * 1024:                 # só caminhos de arquivo passam por aqui
+                sock.abort()
+                return
+            if not buf.endswith(b"\n"):
+                return
+            try:
+                files = json.loads(buf.decode("utf-8"))
+            except ValueError:
+                files = []
+            buf.clear()
+            win.showNormal() if win.isMinimized() else None
+            win.raise_()
+            win.activateWindow()
+            for f in (files if isinstance(files, list) else [])[:20]:
+                if isinstance(f, str) and f.lower().endswith((".docx", ".doc")):
+                    win.open_docx(f)
+        sock.readyRead.connect(read)
+        sock.disconnected.connect(sock.deleteLater)
+    server.newConnection.connect(incoming)
 
 
 if __name__ == "__main__":

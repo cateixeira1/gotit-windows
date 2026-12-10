@@ -341,6 +341,8 @@ class AppLock(QObject):
             s.setEnabled(True)
         self._shortcuts = []
         self.restart_idle()
+        if hasattr(self.window, "open_pending_docx"):
+            QTimer.singleShot(0, self.window.open_pending_docx)    # .docx pedido enquanto estava trancado
 
     def _update_filter(self) -> None:
         """O filtro de eventos do app inteiro (tempo sem uso, janelas novas) só existe quando é preciso: em

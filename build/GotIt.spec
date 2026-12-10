@@ -25,6 +25,7 @@ for pkg in ("litert_lm", "faster_whisper", "ctranslate2", "av", "onnxruntime", "
 hiddenimports += collect_submodules("winrt")
 binaries += collect_dynamic_libs("pillow_heif")
 datas += collect_data_files("pypdfium2_raw") + collect_data_files("pypdfium2")
+datas += collect_data_files("docx")          # modelo em branco do python-docx (exportar para o Word)
 
 a = Analysis(
     [os.path.join(APP, "main.py")],

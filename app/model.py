@@ -260,6 +260,10 @@ def asset_hashes(doc: dict) -> set[str]:
         bg = p.get("background")
         if bg and bg.get("asset"):
             hashes.add(bg["asset"])
+    # imagens no meio do texto (vindas do Word): <img src="gotit-asset:<sha256>">
+    import re
+    for html in [(doc.get("story") or {}).get("html") or ""] + [b.get("html") or "" for b in doc.get("blocks", [])]:
+        hashes.update(re.findall(r"gotit-asset:([0-9a-f]{64})", html))
     canvas = doc.get("canvas", {})
     for band in (canvas.get("header"), canvas.get("footer")):
         if band and band.get("image"):

@@ -11,6 +11,15 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.4.1
+- **Documentos do Word (.docx)**: menu › **Abrir arquivo do Word… (Ctrl+O)**, arrastar o .docx para a janela ou, no Explorador, botão direito › **Abrir com › Got It!**. O arquivo vira uma nota, com fonte, tamanho, negrito, itálico, sublinhado, tachado, cores, marca-texto, alinhamento, recuos, espaçamentos, títulos, listas (com marcadores, numeradas e de tarefas ☐ ☑), tabelas (com células mescladas), imagens, links, tamanho da página, margens, cabeçalho, rodapé e número de página. Imagens soltas do Word viram imagens soltas na nota, no mesmo lugar.
+- O .docx é lido no **leitor isolado**, como as outras mídias: a janela só recebe o texto e a formatação já separados, e cada imagem do documento é redesenhada pelo leitor antes de entrar na nota (com o cofre, fica cifrada como as outras).
+- **Salvar no arquivo do Word (Ctrl+S)** grava a nota de volta no mesmo .docx. Na primeira vez, o Got It! guarda uma cópia do original (“nome (original).docx”, na mesma pasta) e avisa se o arquivo tinha algo que ele não traz. O .docx gravado fica fora do cofre, como o PDF exportado.
+- **Exportar como Word (.docx)…** (menu da nota) grava qualquer nota em .docx. Post-its, formas, caixas, imagens soltas e desenhos vão como imagens presas à página, no mesmo lugar.
+- Ainda não vêm do Word (o Got It! avisa ao abrir): comentários, controle de alterações (aparecem já aceitas), equações (ficam como texto), caixas de texto e formas do Word (o texto delas fica no parágrafo), gráficos/SmartArt, objetos incorporados e imagens EMF/WMF/SVG. Notas de rodapé vão para o fim, em “Notas”. Arquivos .doc antigos precisam ser salvos como .docx no Word antes.
+- Títulos com tamanho próprio não crescem mais ao reabrir a nota (o Qt aumentava a letra de todo título).
+- O Got It! abre uma janela só: abrir um .docx com ele já aberto leva o arquivo para a janela que está aberta.
+
 ### Novidades da 0.4.0 (segurança, etapa 3: o cofre)
 - **Cofre**: as notas, os títulos, os nomes das pastas, as imagens, os PDFs, os áudios, os vídeos, as miniaturas da lista e o índice da busca ficam cifrados no disco (AES-256-GCM). Sem a senha, quem copiar a pasta do Got It! (ou o disco inteiro) vê só dados embaralhados. O formato é o mesmo do cofre do Prumo PDF.
 - **Ligar o cofre**: na primeira abertura da 0.4.0 o Got It! oferece o cofre (já marcado). Também dá para ligar em Ajustes › Segurança › **Ligar o cofre…**. As notas que já existem passam para o cofre na hora; numa biblioteca grande isso leva alguns minutos.

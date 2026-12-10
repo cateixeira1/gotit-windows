@@ -441,6 +441,9 @@ class TextBlock(BlockItem):
         if html:
             import safehtml
             self.text.document().setHtml(safehtml.clean(html))
+            if "gotit-asset:" in html and getattr(self.canvas, "assets", None) is not None:
+                import docx_io
+                docx_io.attach_images(self.text.document(), self.canvas.assets)
         else:
             self.text.document().setPlainText(state.get("text") or "")
         align = state.get("alignment")

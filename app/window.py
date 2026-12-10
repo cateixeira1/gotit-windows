@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 import core
@@ -42,7 +43,8 @@ class EmptyState(QWidget):
         row = QHBoxLayout()
         row.addStretch()
         for icon, text, fn in (("plus", "Nova nota", window.new_note), ("simple", "Nova nota simples", window.new_simple_note),
-                               ("teia", "Nova Teia", lambda: window.new_teia([]))):
+                               ("teia", "Nova Teia", lambda: window.new_teia([])),
+                               ("word", "Abrir do Word", window.open_docx_dialog)):
             b = QPushButton(icons.icon(icon), text)
             if text == "Nova nota":
                 b.setProperty("primary", True)
@@ -106,6 +108,8 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+\\"), self, self.toggle_sidebar)
         QShortcut(QKeySequence("Ctrl+N"), self, self.new_note)
         QShortcut(QKeySequence("Ctrl+Shift+N"), self, self.new_simple_note)
+        QShortcut(QKeySequence("Ctrl+O"), self, self.open_docx_dialog)
+        self.setAcceptDrops(True)
         QShortcut(QKeySequence("Ctrl+Shift+F"), self, lambda: (self.sidebar.show(), self.sidebar.search.setFocus()))
         self._sidebar_refresh = QTimer(self, singleShot=True, interval=400, timeout=self.sidebar.refresh)
         self.gc_timer = QTimer(self, interval=5 * 60 * 1000, timeout=lambda: self.store.collect_garbage())
@@ -207,6 +211,87 @@ class MainWindow(QMainWindow):
         self.store.create(doc, self.sidebar.folder_id)
         self.sidebar.browsing = None
         self.open_note(doc["id"])
+
+    # ------------------------------------------------------------------ Word (.docx)
+    def open_docx_dialog(self) -> None:
+        start = self.settings.value("lastDir", str(Path.home()))
+        path, _ = QFileDialog.getOpenFileName(self, "Abrir arquivo do Word", start, "Documento do Word (*.docx)")
+        if path:
+            self.settings.setValue("lastDir", str(Path(path).parent))
+            self.open_docx(path)
+
+    def open_pending_docx(self) -> None:
+        pending, self._pending_docx = getattr(self, "_pending_docx", []), []
+        for path in pending:
+            self.open_docx(path)
+
+    def open_docx(self, path: str) -> None:
+        """Abre o .docx como uma nota nova (ligada ao arquivo: Salvar no arquivo do Word grava nele)."""
+        path = str(Path(path).resolve())
+        if self.lock.is_locked or self.store.locked:
+            # trancado: abre depois da senha
+            self._pending_docx = getattr(self, "_pending_docx", []) + [path]
+            return
+        if not Path(path).is_file():
+            QMessageBox.information(self, "Word", f"O arquivo “{Path(path).name}” não foi encontrado.")
+            return
+        if Path(path).suffix.lower() == ".doc":
+            QMessageBox.information(self, "Word", "Este é um arquivo do Word antigo (.doc). Abra-o no Word e use "
+                                                  "Salvar como › Documento do Word (.docx); depois abra o .docx aqui.")
+            return
+        same = self.store.notes_from_file(path)
+        if same:
+            box = QMessageBox(QMessageBox.Icon.Question, "Word",
+                              f"“{Path(path).name}” já foi aberto como a nota “{same[0].title}”.", parent=self)
+            go = box.addButton("Abrir a nota", QMessageBox.ButtonRole.AcceptRole)
+            again = box.addButton("Abrir o arquivo de novo", QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is go:
+                self.open_note(same[0].id)
+                return
+            if box.clickedButton() is not again:
+                return
+        import docx_io
+        family = self.settings.value("defaultFont", theme.default_text_family())
+        size = float(self.settings.value("defaultFontSize", 12))
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = docx_io.read_docx(path, self.store, self.assets, (family, size))
+        except Exception as e:  # noqa: BLE001 — arquivo quebrado, com senha ou que não é .docx
+            QApplication.restoreOverrideCursor()
+            import traceback
+            traceback.print_exc()
+            QMessageBox.warning(self, "Word", f"Não consegui abrir “{Path(path).name}”. O arquivo pode estar "
+                                              f"protegido por senha, corrompido ou não ser um .docx.\n\n({type(e).__name__})")
+            return
+        QApplication.restoreOverrideCursor()
+        doc = result.doc
+        import winzone
+        zone = winzone.read_zone(path)                  # "baixado da internet" passa para as imagens (G12)
+        if zone:
+            for digest in model.asset_hashes(doc):
+                self.store.set_zone(digest, zone)
+        self.store.create(doc, self.sidebar.folder_id)
+        self.sidebar.browsing = None
+        self.open_note(doc["id"])
+        if result.losses:
+            QMessageBox.information(self, "Aberto do Word",
+                                    "A nota foi criada a partir do arquivo. Ficou de fora o que o Got It! ainda não tem:\n• "
+                                    + "\n• ".join(result.losses)
+                                    + "\n\nO arquivo original não foi mudado.")
+        else:
+            self.editor.toast("Aberto do Word. Menu da nota › Salvar no arquivo do Word (Ctrl+S) grava de volta.", 5000)
+
+    def dragEnterEvent(self, event) -> None:
+        if any(u.toLocalFile().lower().endswith(".docx") for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        for u in event.mimeData().urls():
+            if u.toLocalFile().lower().endswith(".docx"):
+                self.open_docx(u.toLocalFile())
+        event.acceptProposedAction()
 
     def new_simple_note(self) -> None:
         doc = model.new_document(f"Nota {len(self.store.notes(kind='note')) + 1}", simple=True)
