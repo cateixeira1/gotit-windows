@@ -7,9 +7,10 @@ como \\\\servidor\\x.png ou file://servidor/x.png faz o sistema tentar abrir o a
 identificar ao servidor de outra pessoa (com um resumo da senha da conta). Um trecho copiado de uma página
 ou documento preparado bastava para isso ao colar, e uma nota restaurada de uma cópia alterada, ao abrir.
 
-O Got It! não usa imagens dentro do texto (imagens são objetos da página, guardados na biblioteca), então:
+O Got It! só usa, dentro do texto, imagens da própria biblioteca (as que vêm de um .docx, citadas como
+``gotit-asset:<sha256>`` e postas no documento pelo app), então:
 
-- ``clean(html)`` tira do HTML toda imagem, todo url(...) e todo link que não seja http, https, mailto
+- ``clean(html)`` tira do HTML toda outra imagem, todo url(...) e todo link que não seja http, https, mailto
   ou gotit://nota, antes de o Qt ler;
 - ``SafeTextDocument`` é o documento de todo texto editável do app (textitem.EditableText): ele recusa
   qualquer recurso de fora, mesmo que algum HTML escape da limpeza (arrastar texto de outro programa,
@@ -37,10 +38,17 @@ _ATTR = re.compile(r"""\s(src|background|href|srcset|lowsrc|dynsrc|poster|data)\
 _TAG = re.compile(r"<[a-zA-Z][^>]*>", re.DOTALL)
 
 
+_ASSET_IMG = re.compile(r"^gotit-asset:[0-9a-f]{64}$")
+
+
 def _clean_attrs(tag: str) -> str:
+    is_img = bool(re.match(r"<\s*img\b", tag, re.IGNORECASE))
+
     def attr(m: re.Match) -> str:
         name = m.group(1).lower()
         value = m.group(2).strip("\"'")
+        if name == "src" and is_img and _ASSET_IMG.match(value):
+            return f' src="{value}"'                # imagem da própria biblioteca do Got It! (0.4.1)
         if name == "href":
             import html as _html
             return m.group(0) if ALLOWED_HREF.match(_html.unescape(value)) else ""
@@ -68,13 +76,29 @@ def _unescape_css(esc: str) -> str:
     return body
 
 
+def _asset_img_only(m: re.Match) -> str:
+    """Fica só a imagem que aponta para a biblioteca do Got It! (gotit-asset:<sha256>), vinda do Word; o
+    Qt não abre nada para ela (a imagem é posta no documento pelo próprio app, ``docx_io.attach_images``)."""
+    tag = m.group(0)
+    src = re.search(r"""\ssrc\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))""", tag, re.IGNORECASE)
+    value = (src.group(2) or src.group(3) or src.group(4) or "") if src else ""
+    if not _ASSET_IMG.match(value):
+        return ""
+    size = ""
+    for dim in ("width", "height"):
+        d = re.search(rf"""\s{dim}\s*=\s*["']?([0-9]{{1,5}}(?:\.[0-9]{{1,4}})?)["']?""", tag, re.IGNORECASE)
+        if d:
+            size += f' {dim}="{d.group(1)}"'
+    return f'<img src="{value}"{size} />'
+
+
 def clean(html: str | None) -> str:
     """HTML sem imagens, sem url(...), sem scripts/estilos externos e só com links permitidos."""
     if not html:
         return html or ""
     out = _DROP_BLOCKS.sub("", html)
     out = _STYLE.sub(lambda m: m.group(1) + _IMPORT.sub("", _no_urls(m.group(2))) + m.group(3), out)
-    out = _IMG.sub("", out)
+    out = _IMG.sub(_asset_img_only, out)
     out = _TAG.sub(lambda m: _clean_attrs(m.group(0)), out)
     return out
 

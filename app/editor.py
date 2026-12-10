@@ -156,6 +156,24 @@ def _at(doc, pos: int) -> QTextCursor:
     return c
 
 
+def docx_target_ok(path) -> bool:
+    """Onde "Salvar no arquivo do Word" pode gravar (0.5.2, auditoria GW-6): só um caminho absoluto comum que
+    termina em .docx; nada de caminho de dispositivo (\\\\.\\, \\\\?\\) nem de atalho/ligação para outro lugar."""
+    if not isinstance(path, str) or not path or len(path) > 32767 or "\0" in path:
+        return False
+    if path.startswith(("\\\\.\\", "\\\\?\\", "//./", "//?/")):
+        return False
+    p = Path(path)
+    if not p.is_absolute() or p.suffix.lower() != ".docx":
+        return False
+    try:
+        if p.is_symlink() or (p.exists() and not p.is_file()):
+            return False
+    except OSError:
+        return False
+    return True
+
+
 class Editor(QWidget):
     saved = Signal(str)
     openRequested = Signal(str)
@@ -947,6 +965,7 @@ class Editor(QWidget):
         sc("Ctrl+0", lambda: self.view.set_zoom(1.0))
         sc("Ctrl+P", self.print_note)
         sc("Ctrl+Shift+E", self.export_pdf)
+        sc("Ctrl+S", self.save_docx)
         sc("Ctrl+D", self.duplicate_selection)
         sc("Ctrl+Alt+P", self.toggle_pen)
 
@@ -1475,6 +1494,8 @@ class Editor(QWidget):
                 self.insert_video(path, at=pos)
             elif ext in assets_mod.AUDIO_EXT:
                 self.insert_audio(path, at=pos)
+            elif ext == ".docx":
+                self.window.open_docx(str(path))
             elif ext in (".txt", ".md", ".csv"):
                 try:
                     text = path.read_text(encoding="utf-8", errors="replace")
@@ -2995,6 +3016,11 @@ class Editor(QWidget):
             m.addSeparator()
         m.addAction(icons.icon("export"), "Exportar como PDF… (Ctrl+Shift+E)").triggered.connect(self.export_pdf)
         m.addAction(icons.icon("pdf"), "Exportar para o Prumo PDF").triggered.connect(self.export_to_prumo)
+        if not web:
+            src = self.docx_source()
+            if src:
+                m.addAction(icons.icon("word"), f"Salvar no arquivo do Word ({Path(src['path']).name}) (Ctrl+S)").triggered.connect(self.save_docx)
+            m.addAction(icons.icon("word"), "Exportar como Word (.docx)…").triggered.connect(self.export_docx)
         m.addAction(icons.icon("print"), "Imprimir… (Ctrl+P)").triggered.connect(self.print_note)
         m.addSeparator()
         m.addAction(icons.icon("link"), "Citada em…").triggered.connect(self.cited_by)
@@ -3182,6 +3208,196 @@ class Editor(QWidget):
         used = set(model.asset_hashes(self.doc))           # o documento salvo e o que está na tela agora
         used |= {it.data_state.get(k) for it in sc.items_by_id.values() for k in ("asset", "poster", "original")}
         winzone.write_zone(dest, winzone.strongest(self.store.zone(d) for d in used if d))
+
+    # ------------------------------------------------------------------ Word (.docx)
+    def docx_source(self) -> dict | None:
+        src = (self.doc or {}).get("source") or {}
+        return src if src.get("kind") == "docx" and docx_target_ok(src.get("path")) else None
+
+    def export_docx(self) -> None:
+        if self.scene is None or self.doc.get("kind") == "web":
+            return
+        src = self.docx_source()
+        base = Path(src["path"]).parent if src else Path(self._last_dir())
+        name = re.sub(r'[\\/:*?"<>|]', "-", self.doc.get("title") or "Nota") + ".docx"
+        dest, _ = QFileDialog.getSaveFileName(self, "Exportar como Word", str(base / name), "Documento do Word (*.docx)")
+        if not dest:
+            return
+        if not dest.lower().endswith(".docx"):
+            dest += ".docx"
+        if self.write_docx_to(dest):
+            self._remember_dir(dest)
+            self.toast("Documento do Word exportado.")
+
+    def save_docx(self, confirm: bool = True) -> None:
+        """Grava a nota de volta no .docx de onde ela veio. Antes da 1ª vez, guarda uma cópia do
+        original ("nome (original).docx") e avisa o que o Got It! não traz do Word."""
+        src = self.docx_source()
+        if self.scene is None or not src:
+            return
+        path = Path(src["path"])
+        if not path.parent.exists():
+            QMessageBox.information(self, "Word", "A pasta do arquivo do Word não existe mais. Use Exportar como Word.")
+            self.export_docx()
+            return
+        if not src.get("savedOnce") and confirm:
+            import docx_io
+            lost = [docx_io.LOSS_TEXT[k] for k in src.get("losses") or [] if k in docx_io.LOSS_TEXT]
+            text = (f"A nota vai substituir o conteúdo de “{path.name}”, em:\n{path}\n\n"
+                    f"Antes, guardo uma cópia do arquivo como “{path.stem} (original).docx”, na mesma pasta.")
+            if lost:
+                text += "\n\nO arquivo tinha coisas que o Got It! não traz do Word e que não vão voltar:\n• " + "\n• ".join(lost)
+            box = QMessageBox(QMessageBox.Icon.Question, "Salvar no arquivo do Word", text, parent=self)
+            ok = box.addButton("Salvar", QMessageBox.ButtonRole.AcceptRole)
+            other = box.addButton("Salvar como…", QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is other:
+                self.export_docx()
+                return
+            if box.clickedButton() is not ok:
+                return
+        elif path.exists() and confirm:
+            st = path.stat()
+            if abs(st.st_mtime - float(src.get("mtime") or 0)) > 1 or st.st_size != src.get("size"):
+                answer = QMessageBox.question(
+                    self, "Salvar no arquivo do Word",
+                    f"“{path.name}” foi mudado fora do Got It! depois que a nota foi salva nele. Substituir mesmo assim?")
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+        if not docx_target_ok(str(path)):              # mudou desde a abertura (virou pasta ou ligação)
+            QMessageBox.information(self, "Word", "Não posso gravar neste arquivo. Use Exportar como Word.")
+            return
+        if path.exists() and not src.get("savedOnce"):
+            backup = path.with_name(f"{path.stem} (original).docx")
+            n = 2
+            while backup.exists():
+                backup = path.with_name(f"{path.stem} (original {n}).docx")
+                n += 1
+            try:
+                import shutil
+                shutil.copy2(path, backup)
+            except OSError as e:
+                QMessageBox.warning(self, "Word", f"Não consegui guardar a cópia do original ({e}). Nada foi mudado.")
+                return
+        if not self.write_docx_to(str(path)):
+            return
+        st = path.stat()
+        src.update({"savedOnce": True, "mtime": st.st_mtime, "size": st.st_size})
+        self.doc["source"] = src
+        self.dirty = True
+        self.save_now()
+        self.toast(f"Salvo em {path.name}.")
+
+    def write_docx_to(self, dest: str) -> bool:
+        import docx_io
+        self.save_now()
+        try:
+            objects = self.docx_objects()
+            family = self.settings.value("defaultFont", theme.default_text_family())
+            size = float(self.settings.value("defaultFontSize", 12))
+            note = copy.deepcopy(self.scene.serialize())
+            docx_io.write_docx(note, dest, self.assets, objects, default_font=(family, size))
+            import winzone
+            used = set(model.asset_hashes(note))
+            winzone.write_zone(dest, winzone.strongest(self.store.zone(d) for d in used if d))   # G12
+        except PermissionError:
+            QMessageBox.warning(self, "Word", f"Não consegui gravar “{Path(dest).name}”: o arquivo está aberto em "
+                                              "outro programa (feche-o no Word) ou a pasta não permite gravar.")
+            return False
+        except Exception as e:  # noqa: BLE001 — o erro vai para o registro e a pessoa é avisada
+            import traceback
+            traceback.print_exc()
+            QMessageBox.warning(self, "Word", f"Não consegui gravar o documento do Word: {e}")
+            return False
+        return True
+
+    def docx_objects(self) -> list:
+        """Objetos soltos (e a tinta de cada página) como imagens presas à página, para o Word."""
+        import docx_io
+        import grouping
+        import wrap
+        sc = self.scene
+        tops = [it for it in sc.items() if it.parentItem() is None]
+        selected = sc.selectedItems()
+        for it in selected:
+            it.setSelected(False)
+        focus = sc.focusItem()
+        sc.setFocusItem(None)
+        visible = {it: it.isVisible() for it in tops}
+        out = []
+
+        def area(it) -> QRectF:
+            # o retângulo do objeto (o boundingRect inclui folga para alças e sombra)
+            try:
+                r = it.mapRectToScene(it.rect()) if callable(getattr(it, "rect", None)) else it.mapRectToScene(it.shape().boundingRect())
+            except Exception:
+                r = it.sceneBoundingRect()
+            return r.adjusted(-3, -3, 3, 3)
+
+        def shot(targets, rect: QRectF, name: str, wraps: bool) -> None:
+            page = max(0, min(sc.page_count() - 1, sc.page_at_y(rect.center().y())))
+            pr = sc.page_rect(page)
+            rect = rect.intersected(QRectF(pr.left() - pr.width(), pr.top(), pr.width() * 3, pr.height())) or rect
+            if rect.width() < 1 or rect.height() < 1:
+                return
+            scale = min(3.0, 3000 / max(rect.width(), rect.height()))
+            img = QImage(max(1, int(rect.width() * scale)), max(1, int(rect.height() * scale)),
+                         QImage.Format.Format_ARGB32_Premultiplied)
+            img.fill(Qt.GlobalColor.transparent)
+            for it in tops:
+                it.setVisible(it in targets)
+            p = QPainter(img)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            sc.render(p, QRectF(0, 0, img.width(), img.height()), rect)
+            p.end()
+            out.append(docx_io.FloatingObject(page, rect.left() - pr.left(), rect.top() - pr.top(), rect.width(),
+                                              rect.height(), docx_io._png(img), wraps, name))
+
+        sc.exporting = True
+        brush = sc.backgroundBrush()
+        sc.setBackgroundBrush(Qt.BrushStyle.NoBrush)        # fundo transparente (sem a cor da mesa)
+        try:
+            groups: dict[str, list] = {}
+            for it in sorted(sc.items_by_id.values(), key=lambda i: i.zValue()):
+                if it.parentItem() is not None:
+                    continue
+                gid = grouping.group_of(it)
+                if gid:
+                    groups.setdefault(gid, []).append(it)
+                    continue
+                st = it.data_state
+                kind = st.get("kind")
+                wraps = st.get("wrap", kind != "text") and kind not in wrap.NO_WRAP_KINDS
+                shot({it}, area(it), {"image": "Imagem", "sticky": "Post-it", "text": "Caixa de texto"}.get(kind, "Objeto"), wraps)
+            for members in groups.values():
+                rect = QRectF()
+                for it in members:
+                    rect = rect.united(area(it))
+                shot(set(members), rect, "Grupo", False)
+            # tinta e conexões: uma imagem por página
+            loose = [st for st in sc.strokes_by_id.values() if st.parentItem() is None]
+            loose += [c for c in sc.connectors.values() if c.parentItem() is None]
+            by_page: dict[int, list] = {}
+            for it in loose:
+                by_page.setdefault(sc.page_at_y(it.sceneBoundingRect().center().y()), []).append(it)
+            for page, members in by_page.items():
+                rect = QRectF()
+                for it in members:
+                    rect = rect.united(area(it))
+                shot(set(members), rect, "Desenho", False)
+        finally:
+            for it, vis in visible.items():
+                it.setVisible(vis)
+            sc.setBackgroundBrush(brush)
+            sc.exporting = False
+            for it in selected:
+                it.setSelected(True)
+            if focus is not None:
+                sc.setFocusItem(focus)
+        return out
 
     def print_note(self) -> None:
         if self.scene is None:

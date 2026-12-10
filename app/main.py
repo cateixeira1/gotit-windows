@@ -78,6 +78,16 @@ def self_test(report: str) -> int:
             result["checks"]["multimedia"] = True
         except Exception as e:
             result["checks"]["multimedia"] = f"ausente: {e}"
+        try:
+            import io
+            import docx
+            d = docx.Document()
+            d.add_paragraph("Got It!")
+            buf = io.BytesIO()
+            d.save(buf)
+            result["checks"]["docx"] = buf.tell() > 1000
+        except Exception as e:
+            result["checks"]["docx"] = f"erro: {type(e).__name__}"
         import mathink
         import mathsolve
         line = [[(10.0, 0.0), (12.0, 40.0)],                          # 1
@@ -169,6 +179,14 @@ def sandbox_check() -> dict:
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         QImage(40, 30, QImage.Format.Format_RGB32).save(buf, "JPG")
         out["image"] = list(reader.clean_image(bytes(ba.data()))[:2])
+        import docx                         # .docx de teste, aberto no leitor (0.4.1)
+        d = docx.Document()
+        d.add_paragraph("Got It!")
+        word = io.BytesIO()
+        d.save(word)
+        head, _ = sandbox.worker("batch").call("docx", {}, [word.getvalue()], timeout=60)
+        body = (head.get("model") or {}).get("body") or []
+        out["docx"] = bool(body) and body[0].get("c", [[None, ""]])[0][1] == "Got It!"
         import pypdfium2 as pdfium          # só para montar o PDF de teste (o leitor é quem abre)
         doc = pdfium.PdfDocument.new()
         doc.new_page(200, 300)
@@ -190,7 +208,7 @@ def sandbox_check() -> dict:
             probe.get(k) != "ok" for k in ("write", "list", "network", "process"))
         required = sys.platform == "win32" and getattr(sys, "frozen", False)
         out["isolated"] = bool(blocked and probe.get("appcontainer") is True)
-        out["ok"] = bool(out["image"] == [40, 30] and out["pdf"] and (out["isolated"] or not required))
+        out["ok"] = bool(out["image"] == [40, 30] and out["pdf"] and out["docx"] and (out["isolated"] or not required))
     except Exception as exc:
         out["ok"] = False
         out["error"] = repr(exc)
@@ -264,7 +282,8 @@ def main() -> int:
         return self_test(args.self_test)
     _app_id()
     app = make_app(hardening.qt_argv())
-    # 0.5.0: envio cifrado do Prumo aberto pelo Windows: com o Got It! já aberto, vai para a janela dele
+    # 0.5.0: envio cifrado do Prumo (e, na 0.5.2, .docx) aberto pelo Windows: com o Got It! já aberto, vai para a
+    # janela dele, pelo canal de instance.py (que confere o processo do outro lado)
     files = [os.path.abspath(f) for f in args.files if not f.startswith("-")]
     if not args.demo and not args.screen:
         import instance

@@ -1,7 +1,7 @@
 ﻿; Instalador do Got It! para Windows (Inno Setup 6.3+ ou 7). Gerado pelo build.ps1.
 
 #define AppName "Got It!"
-#define AppVersion "0.5.1"
+#define AppVersion "0.5.2"
 #define AppExe "GotIt.exe"
 
 [Setup]
@@ -53,6 +53,12 @@ Root: HKA; Subkey: "Software\Classes\.gotitenv"; ValueType: string; ValueName: "
 Root: HKA; Subkey: "Software\Classes\GotIt.Envelope"; ValueType: string; ValueName: ""; ValueData: "Envio cifrado para o Got It!"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\GotIt.Envelope\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
 Root: HKA; Subkey: "Software\Classes\GotIt.Envelope\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+; "Abrir com › Got It!" nos arquivos do Word (não troca o programa padrão do .docx).
+Root: HKA; Subkey: "Software\Classes\GotIt.docx"; ValueType: string; ValueName: ""; ValueData: "Documento do Word"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\GotIt.docx\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\GotIt.docx\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "GotIt.docx"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".docx"; ValueData: ""; Flags: uninsdeletekey
 
 [Run]
 ; Leitor isolado (0.3.0): o AppContainer só lê pastas liberadas para "todos os pacotes de aplicativo" (como

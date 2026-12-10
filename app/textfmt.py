@@ -869,3 +869,44 @@ def insert_table(item, rows: int, cols: int) -> None:
         cell.setFormat(cf)
     c.endEditBlock()
     item.setTextCursor(table.cellAt(0, 0).firstCursorPosition())
+
+
+def fix_heading_sizes(doc) -> int:
+    """Ao reler o HTML, o Qt põe em todo título (<h1>, <h2>…) um "aumento de fonte" que passa por
+    cima do tamanho escolhido (um Título 2 de 19 pt aparecia com 13,5 pt). Onde o texto tem
+    tamanho próprio, o aumento sai. Devolve quantos trechos mudaram (sem passo de desfazer)."""
+    adj = QTextFormat.Property.FontSizeAdjustment
+    changed = 0
+    was = doc.isUndoRedoEnabled()
+    doc.setUndoRedoEnabled(False)
+    try:
+        block = doc.begin()
+        while block.isValid():
+            if block.blockFormat().headingLevel() > 0:
+                it = block.begin()
+                pieces = []
+                while not it.atEnd():
+                    frag = it.fragment()
+                    if frag.isValid():
+                        cf = frag.charFormat()
+                        if cf.hasProperty(adj) and cf.fontPointSize() > 0:
+                            pieces.append((frag.position(), frag.length(), cf))
+                    it += 1
+                for pos, length, cf in pieces:
+                    c = QTextCursor(doc)
+                    c.setPosition(pos)
+                    c.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
+                    nf = QTextCharFormat(cf)
+                    nf.clearProperty(adj)
+                    c.setCharFormat(nf)
+                    changed += 1
+                bcf = block.charFormat()
+                if bcf.hasProperty(adj):
+                    c = QTextCursor(block)
+                    nf = QTextCharFormat(bcf)
+                    nf.clearProperty(adj)
+                    c.setBlockCharFormat(nf)
+            block = block.next()
+    finally:
+        doc.setUndoRedoEnabled(was)
+    return changed

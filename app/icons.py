@@ -96,6 +96,7 @@ PATHS: dict[str, str] = {
     "paper": f'<rect x="4" y="3" width="16" height="18" rx="2" {S}/><path d="M4 8h16M4 12h16M4 16h16M9 3v18" {S} stroke-width="1.2"/>',
     "page-size": f'<rect x="5" y="3" width="14" height="18" rx="1.5" {S}/><path d="M9 8h6M9 8v3M15 16H9M15 16v-3" {S}/>',
     "export": f'<path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" {S}/>',
+    "word": f'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5" {S}/><path d="M8.5 11.5l1.5 6 2-4.5 2 4.5 1.5-6" {S}/>',
     "print": f'<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z" {S}/>',
     "sparkle": f'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" {S}/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z" {S} stroke-width="1.3"/>',
     "play": f'<path d="M8 5v14l11-7z" {F}/>',

@@ -139,6 +139,7 @@ def _restored_document(r, rejected: list) -> dict | None:
             rejected.append(label)
             return None
     doc["title"] = r["title"][:500]
+    doc.pop("source", None)       # 0.5.2: a ligação com um .docx não volta da cópia (ela poderia apontar para outro arquivo)
     return doc
 
 
@@ -440,6 +441,21 @@ class Store:
 
     def mark_opened(self, doc_id: str) -> None:
         self.db.execute("UPDATE documents SET opened_at=? WHERE id=?", (model.now_iso(), doc_id))
+
+    def notes_from_file(self, path: str) -> list[NoteInfo]:
+        """Notas (fora da Lixeira) abertas a partir deste arquivo do Word."""
+        want = str(path).casefold()
+        out = []
+        for r in self.db.execute("SELECT id, json FROM documents WHERE trashed_at IS NULL").fetchall():
+            try:
+                src = self._doc_json(r).get("source") or {}      # decifrada, com o cofre
+            except Exception:  # noqa: BLE001
+                continue
+            if str(src.get("path") or "").casefold() == want:
+                info = self.info(r["id"])
+                if info:
+                    out.append(info)
+        return out
 
     def info(self, doc_id: str) -> NoteInfo | None:
         row = self.db.execute(
