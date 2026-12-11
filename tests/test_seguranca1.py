@@ -183,7 +183,7 @@ def test_restore_rejects_tampered_media_and_bad_notes(tmp_path):
     assert other.restore_from(dest) == 1
     assert other.asset_path(digest) is None                    # recusada: não bate com o SHA-256
     assert any("mídia" in r for r in other.restore_rejected)
-    assert sum("nota" in r for r in other.restore_rejected) == 2
+    assert sum("documento" in r for r in other.restore_rejected) == 2
     restored = other.load(doc["id"])
     assert "<img" not in restored["story"]["html"]             # mesma limpeza do colar
 

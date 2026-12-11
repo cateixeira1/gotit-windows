@@ -50,12 +50,12 @@ class ModelSpec:
 
 ASSISTANT = ModelSpec(
     "assistant", "Assistente (Gemma 4 E2B, da Google)",
-    "Resume notas, cria perguntas de revisão e responde perguntas sobre as suas notas, com as fontes.",
+    "Resume documentos, cria perguntas de revisão e responde perguntas sobre os seus documentos, com as fontes.",
     (FileSpec("gemma-4-E2B-it.litertlm", 2_588_147_712, "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
               "litert-community/gemma-4-E2B-it-litert-lm", "2d74ac41a33d7da82f39f7d5720a04c68514a103"),))
 SEMANTIC = ModelSpec(
     "semantic", "Busca por significado (EmbeddingGemma 2, da Google)",
-    "Acha notas pelo assunto, mesmo sem as mesmas palavras.",
+    "Acha documentos pelo assunto, mesmo sem as mesmas palavras.",
     (FileSpec("embeddinggemma-2-text-270m.litertlm", 164_626_432, "2d079ee2f6f066b1f368e8d7c819f55214eaef1d0513b312321901f30ab286fb",
               "litert-community/embeddinggemma-2-text-270m-litert-lm", "9be6e8b90982095dc05c2bd162e4b954ee4dbac7"),))
 _W = ("Systran/faster-whisper-small", "536b0662742c02347bc0e980a01041f333bce120")
@@ -364,7 +364,7 @@ class DownloadDialog(QDialog):
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
         text = QLabel(f"{why}<br><br>Para isso o Got It! baixa uma vez <b>{spec.title}</b> ({human(spec.size)}). "
-                      "Depois disso tudo roda neste computador, sem internet, e nada das suas notas sai daqui.")
+                      "Depois disso tudo roda neste computador, sem internet, e nada dos seus documentos sai daqui.")
         text.setWordWrap(True)
         text.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(text)

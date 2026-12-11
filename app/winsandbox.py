@@ -181,7 +181,7 @@ class Container:
         self._adv = adv
         sid = ctypes.c_void_p()
         hr = uenv.CreateAppContainerProfile(CONTAINER_NAME, CONTAINER_DISPLAY,
-                                            "Lê imagens, PDFs, áudios e vídeos sem acesso às notas, aos arquivos do usuário nem à rede.",
+                                            "Lê imagens, PDFs, áudios e vídeos sem acesso aos documentos, aos arquivos do usuário nem à rede.",
                                             None, 0, ctypes.byref(sid))
         if hr & 0xFFFFFFFF == ERROR_ALREADY_EXISTS_HR:
             hr = uenv.DeriveAppContainerSidFromAppContainerName(CONTAINER_NAME, ctypes.byref(sid))

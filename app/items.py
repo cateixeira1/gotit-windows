@@ -1317,7 +1317,7 @@ class NoteRefItem(BlockItem):
             painter.drawRect(preview)
         painter.setPen(QColor("#1F2933"))
         painter.setFont(theme.ui_font(10, True))
-        title = info["title"] if info else "Nota indisponível"
+        title = info["title"] if info else "Documento indisponível"
         fm = QFontMetricsF(theme.ui_font(10, True))
         painter.drawText(QRectF(12, r.height() - title_h, r.width() - 24, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          fm.elidedText(title, Qt.TextElideMode.ElideRight, r.width() - 24))

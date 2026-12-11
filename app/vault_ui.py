@@ -44,10 +44,10 @@ def suggest_stronger(parent, v) -> None:
         return                              # janela fechada ou trancada de novo antes da pergunta
     box = QMessageBox(parent)
     box.setWindowTitle("Senha do cofre")
-    box.setText("A senha do cofre é fraca para proteger as notas.")
+    box.setText("A senha do cofre é fraca para proteger os documentos e as notas.")
     box.setInformativeText(f"{reason}\n\nO arquivo de chaves do cofre vai junto em toda cópia de segurança; quem "
-                           "pegar a cópia pode testar senhas fora do Got It!. Trocar a senha é rápido: as notas não "
-                           "precisam ser cifradas de novo.")
+                           "pegar a cópia pode testar senhas fora do Got It!. Trocar a senha é rápido: os documentos não "
+                           "precisam ser cifrados de novo.")
     later = box.addButton("Depois", QMessageBox.ButtonRole.RejectRole)
     now = box.addButton("Trocar agora", QMessageBox.ButtonRole.AcceptRole)
     box.setDefaultButton(now)
@@ -58,7 +58,7 @@ def suggest_stronger(parent, v) -> None:
     pw = ask_new_password(parent, "Nova senha do cofre")
     if pw:
         _busy(v.change_password, pw)
-        QMessageBox.information(parent, "Senha do cofre", "Senha trocada. As notas não precisaram ser cifradas de novo.")
+        QMessageBox.information(parent, "Senha do cofre", "Senha trocada. Os documentos não precisaram ser cifrados de novo.")
     else:
         _weak["declined"] = True
 
@@ -97,7 +97,7 @@ class UnlockDialog(QDialog):
         if not pm.isNull():
             logo.setPixmap(pm.scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        head = QLabel(message or "As notas estão no cofre")
+        head = QLabel(message or "Os documentos estão no cofre")
         head.setFont(theme.ui_font(14, True))
         head.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.field = QLineEdit()
@@ -219,7 +219,7 @@ class NewPasswordDialog(QDialog):
         self.info.setStyleSheet(f"color: {theme.DANGER};")
         lay.addWidget(self.info)
         lay.addWidget(_muted("Guarde a senha num gerenciador de senhas. Sem a senha e sem a chave de recuperação, "
-                             "ninguém abre as notas, nem a Color Software."))
+                             "ninguém abre os documentos e as notas, nem a Color Software."))
         row = QHBoxLayout()
         row.addStretch()
         cancel = QPushButton("Cancelar")
@@ -272,8 +272,8 @@ class RecoveryKeyDialog(QDialog):
         self.setWindowTitle("Chave de recuperação do cofre")
         self.code = code
         lay = QVBoxLayout(self)
-        lay.addWidget(_muted("Se você esquecer a senha, esta chave é o único jeito de abrir as notas. Nem a Color "
-                             "Software consegue recuperá-las. Anote num papel ou salve num lugar fora deste "
+        lay.addWidget(_muted("Se você esquecer a senha, esta chave é o único jeito de abrir os documentos e as notas. Nem a Color "
+                             "Software consegue recuperá-los. Anote num papel ou salve num lugar fora deste "
                              "computador (um pendrive, o gerenciador de senhas)."))
         key = QLabel(code)
         key.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -316,7 +316,7 @@ def enable_vault(window, password: str) -> bool:
     v, code = _busy(vault.Vault.create, store.data_dir, password)
     RecoveryKeyDialog(window, code).exec()
     window.prepare_for_vault()
-    prog = QProgressDialog("Passando as notas e as mídias para o cofre…", "", 0, 0, window)
+    prog = QProgressDialog("Passando os documentos, as notas e as mídias para o cofre…", "", 0, 0, window)
     prog.setWindowTitle("Cofre do Got It!")
     prog.setCancelButton(None)
     prog.setWindowModality(Qt.WindowModality.WindowModal)
@@ -342,16 +342,16 @@ class OfferDialog(QDialog):
 
     def __init__(self, window, has_password: bool):
         super().__init__(window)
-        self.setWindowTitle("Proteger as notas")
+        self.setWindowTitle("Proteger os documentos")
         self.setMinimumWidth(460)
         self.has_password = has_password
         self.password: str | None = None
         lay = QVBoxLayout(self)
-        title = QLabel("Cifrar as notas neste computador")
+        title = QLabel("Cifrar os documentos neste computador")
         title.setFont(theme.ui_font(14, True))
         lay.addWidget(title)
         lay.addWidget(_muted(
-            "Com o cofre, as notas, os títulos, as imagens, os PDFs, os áudios e os vídeos ficam cifrados no disco. "
+            "Com o cofre, os documentos, as notas, os títulos, as imagens, os PDFs, os áudios e os vídeos ficam cifrados no disco. "
             "Sem a senha, ninguém consegue lê-los: nem outro programa da sua conta, nem quem levar o disco ou a "
             "cópia de segurança. O Got It! pede a senha ao abrir e depois de um tempo sem uso."))
         self.box = QCheckBox("Ligar o cofre (recomendado)")
@@ -399,7 +399,7 @@ class OfferDialog(QDialog):
             reason = passwords.problem(a)
             if reason:                       # a senha da trava (mínimo 4) não basta para cifrar as notas
                 a = ask_new_password(self, "Senha do cofre",
-                                     f"A senha atual do Got It! é fraca para cifrar as notas. {reason} "
+                                     f"A senha atual do Got It! é fraca para cifrar os documentos. {reason} "
                                      "Crie a senha do cofre: ela passa a abrir o Got It!.")
                 if not a:
                     return
@@ -447,7 +447,7 @@ def change_password(parent, v: vault.Vault) -> None:
     pw = ask_new_password(parent, "Nova senha do Got It!")
     if pw:
         _busy(v.change_password, pw)
-        QMessageBox.information(parent, "Mudar senha", "Senha trocada. As notas não precisaram ser cifradas de novo.")
+        QMessageBox.information(parent, "Mudar senha", "Senha trocada. Os documentos não precisaram ser cifrados de novo.")
 
 
 def new_recovery(parent, v: vault.Vault) -> None:

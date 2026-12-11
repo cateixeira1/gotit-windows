@@ -295,7 +295,7 @@ class Sidebar(QWidget):
         head.addWidget(gear)
         outer.addLayout(head)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar nas notas")
+        self.search.setPlaceholderText("Buscar nos documentos e notas")
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.MUTED), QLineEdit.ActionPosition.LeadingPosition)
         self.search.setStyleSheet("QLineEdit { background: white; border-radius: 9px; padding: 6px 8px; }")
@@ -354,15 +354,15 @@ class Sidebar(QWidget):
 
     def _home(self, lay) -> None:
         current = self.store.folder(self.folder_id)
-        self._header(lay, current.name if current else "Notas e Teias")
+        self._header(lay, current.name if current else "Documentos e Teias")
         g = Group()
         if current:
             parent = self.store.folder(current.parent_id)
             back = g.add(Row("back", f"Voltar para {parent.name if parent else 'o início'}", accept_drop=True))
             back.clicked.connect(lambda: self.open_folder(current.parent_id))
             back.dropped.connect(lambda doc_id: self._move(doc_id, current.parent_id))
-        for icon, title, fn in (("plus", "Nova nota", self.window.new_note),
-                                ("simple", "Nova nota simples", self.window.new_simple_note),
+        for icon, title, fn in (("plus", "Novo documento", self.window.new_note),
+                                ("simple", "Nova nota", self.window.new_simple_note),
                                 ("teia", "Nova Teia", lambda: self.window.new_teia([])),
                                 ("folder-plus", "Nova pasta", self.new_folder),
                                 ("word", "Abrir arquivo do Word… (Ctrl+O)", self.window.open_docx_dialog)):
@@ -375,7 +375,7 @@ class Sidebar(QWidget):
             r.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             r.customContextMenuRequested.connect(lambda pos, fid=f.id, w=r: self._folder_menu(fid, w.mapToGlobal(pos)))
         lay.addWidget(g)
-        for kind, title in (("note", "Notas"), ("web", "Teias")):
+        for kind, title in (("note", "Documentos e notas"), ("web", "Teias")):
             # no início: as 9 mais recentes de todas as pastas; dentro de uma pasta, as dela
             scope = "*" if self.folder_id is None else self.folder_id
             recent = self.store.notes(kind=kind, folder_id=scope, limit=RECENT_LIMIT)
@@ -384,7 +384,7 @@ class Sidebar(QWidget):
             self._header(lay, title)
             lay.addWidget(self._grid(recent, show_folder=self.folder_id is None))
             total = len(self.store.notes(kind=kind, folder_id=scope))
-            all_row = Row("chevron", "Todas as Notas" if kind == "note" else "Todas as Teias", str(total))
+            all_row = Row("chevron", "Todos os documentos e notas" if kind == "note" else "Todas as Teias", str(total))
             all_row.setStyleSheet(all_row.styleSheet() + f"#row {{ background: {theme.CARD}; border: 1px solid {theme.LINE}; }}")
             all_row.clicked.connect(lambda k=kind: self.browse(k))
             lay.addWidget(all_row)
@@ -403,12 +403,12 @@ class Sidebar(QWidget):
         back.clicked.connect(lambda: self.browse(None))
         lay.addWidget(g)
         notes = self.store.notes(kind=kind, folder_id="*" if self.folder_id is None else self.folder_id)
-        word = ("Teia" if len(notes) == 1 else "Teias") if kind == "web" else ("nota" if len(notes) == 1 else "notas")
+        word = ("Teia" if len(notes) == 1 else "Teias") if kind == "web" else ("item" if len(notes) == 1 else "itens")
         self._header(lay, f"{len(notes)} {word}")
         if notes:
             lay.addWidget(self._grid(notes, show_folder=self.folder_id is None))
         else:
-            empty = QLabel("Nenhuma Teia aqui." if kind == "web" else "Nenhuma nota aqui.")
+            empty = QLabel("Nenhuma Teia aqui." if kind == "web" else "Nenhum documento ou nota aqui.")
             empty.setStyleSheet(f"color: {theme.MUTED}; padding: 8px;")
             lay.addWidget(empty)
 
@@ -499,7 +499,7 @@ class Sidebar(QWidget):
         move = m.addMenu(icons.icon("folder"), "Mover para")
         self.window.fill_move_menu(move, [doc_id])
         if info.kind == "note":
-            m.addAction(icons.icon("teia"), "Criar Teia com esta nota").triggered.connect(lambda: self.window.new_teia([doc_id]))
+            m.addAction(icons.icon("teia"), "Criar Teia com este item").triggered.connect(lambda: self.window.new_teia([doc_id]))
         m.addSeparator()
         m.addAction(icons.icon("trash", theme.DANGER), "Apagar (vai para a Lixeira)").triggered.connect(lambda: self.window.trash_note(doc_id))
         m.exec(pos)
@@ -520,7 +520,7 @@ class Sidebar(QWidget):
         move = m.addMenu(icons.icon("folder"), "Mover para")
         self.window.fill_folder_move_menu(move, folder_id)
         m.addSeparator()
-        m.addAction(icons.icon("trash", theme.DANGER), "Apagar a pasta (as notas sobem para a pasta de cima)").triggered.connect(
+        m.addAction(icons.icon("trash", theme.DANGER), "Apagar a pasta (o conteúdo sobe para a pasta de cima)").triggered.connect(
             lambda: (self.store.delete_folder(folder_id), self.refresh()))
         m.exec(pos)
 

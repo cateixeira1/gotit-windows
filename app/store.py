@@ -117,7 +117,7 @@ def _plain_dir(path: Path) -> bool:
 
 def _restored_document(r, rejected: list) -> dict | None:
     """Nota da cópia, conferida; None (e o motivo em ``rejected``) se não tiver o formato do Got It!."""
-    label = f"nota {str(r['id'])[:40]!r}"
+    label = f"documento {str(r['id'])[:40]!r}"
     raw = r["json"]
     if not (_valid_id(r["id"]) and r["kind"] in ("note", "web") and isinstance(raw, str)
             and isinstance(r["created"], str) and isinstance(r["updated"], str) and isinstance(r["title"], str)):
@@ -966,7 +966,7 @@ class Store:
             if check != "ok":
                 raise RestoreError("A cópia está danificada (o SQLite recusou o arquivo).")
             if len(folders_src) > RESTORE_LIMITS["folders"] or n_docs > RESTORE_LIMITS["notes"]:
-                raise RestoreError("A cópia tem pastas ou notas demais para ser de um Got It!.")
+                raise RestoreError("A cópia tem pastas ou documentos demais para ser de um Got It!.")
             try:
                 folders_src = [{"id": f["id"], "parent_id": f["parent_id"], "created": f["created"],
                                 "name": sdec(f["name"], "folders", "name", f["id"])} for f in folders_src]
@@ -983,7 +983,7 @@ class Store:
                     r["title"] = sdec(r["title"], "documents", "title", r["id"])
                     r["json"] = sdec(r["json"], "documents", "json", r["id"])
                 except (vault_mod.VaultError, TypeError):
-                    self.restore_rejected.append(f"nota {str(r['id'])[:40]!r}")
+                    self.restore_rejected.append(f"documento {str(r['id'])[:40]!r}")
                     continue
                 doc = _restored_document(r, self.restore_rejected)
                 if doc is None:

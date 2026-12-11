@@ -73,7 +73,7 @@ LOSS_TEXT = {
     "objects": "objetos incorporados (planilhas, arquivos)",
     "floating": "posição de algumas imagens soltas (ficaram no meio do texto)",
     "footnotes": "notas de rodapé (foram para o fim, em “Notas”)",
-    "sections": "seções com tamanho de página diferente (a nota usa o da última)",
+    "sections": "seções com tamanho de página diferente (o documento usa o da última)",
     "columns": "colunas de texto",
     "images": "imagens em formatos que o Got It! não lê (EMF, WMF, SVG) ou que o leitor recusou",
 }

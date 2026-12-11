@@ -85,7 +85,7 @@ def new_page(auto: bool = False) -> dict:
     return page
 
 
-def new_document(title: str = "Nota sem título", kind: str = "note", simple: bool = False) -> dict:
+def new_document(title: str = "Documento sem título", kind: str = "note", simple: bool = False) -> dict:
     stamp = now_iso()
     doc_id = new_id()
     if kind == "web":
@@ -120,7 +120,7 @@ def new_document(title: str = "Nota sem título", kind: str = "note", simple: bo
 def normalize(doc: dict) -> dict:
     """Completa campos que faltam (notas de versões anteriores abrem iguais)."""
     doc = copy.deepcopy(doc)
-    base = new_document(doc.get("title") or "Nota sem título", doc.get("kind", "note"),
+    base = new_document(doc.get("title") or "Documento sem título", doc.get("kind", "note"),
                         bool((doc.get("canvas") or {}).get("simpleNote")))
     for key, value in base.items():
         if key in ("id", "createdAt", "updatedAt", "pages"):

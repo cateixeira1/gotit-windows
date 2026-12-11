@@ -34,8 +34,8 @@ class SettingsDialog(QDialog):
         g = QGroupBox("Ao abrir o app")
         f = QFormLayout(g)
         self.launch = QComboBox()
-        for key, title in (("last", "Abrir a última nota"), ("list", "Mostrar só o menu"), ("new", "Criar uma nota nova"),
-                           ("simple", "Criar uma nota simples")):
+        for key, title in (("last", "Abrir o último documento"), ("list", "Mostrar só o menu"), ("new", "Criar um documento novo"),
+                           ("simple", "Criar uma nota")):
             self.launch.addItem(title, key)
         self.launch.setCurrentIndex(max(0, self.launch.findData(self.settings.value("onLaunch", "last"))))
         self.launch.currentIndexChanged.connect(lambda: self.settings.setValue("onLaunch", self.launch.currentData()))
@@ -57,7 +57,7 @@ class SettingsDialog(QDialog):
         self.size.valueChanged.connect(lambda v: self.settings.setValue("defaultFontSize", v))
         f.addRow("Fonte padrão", self.font)
         f.addRow("Tamanho padrão", self.size)
-        hint = QLabel("Vale para o texto sem fonte escolhida; muda ao abrir a nota de novo.")
+        hint = QLabel("Vale para o texto sem fonte escolhida; muda ao abrir o documento de novo.")
         hint.setStyleSheet(f"color: {theme.MUTED};")
         f.addRow(hint)
         lay.addWidget(g)
@@ -67,7 +67,7 @@ class SettingsDialog(QDialog):
         path = QLabel(str(window.store.data_dir))
         path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         path.setWordWrap(True)
-        v.addWidget(QLabel("As notas ficam só neste computador, na pasta:"))
+        v.addWidget(QLabel("Os documentos ficam só neste computador, na pasta:"))
         v.addWidget(path)
         row = QHBoxLayout()
         open_btn = QPushButton("Abrir a pasta")
@@ -82,8 +82,8 @@ class SettingsDialog(QDialog):
         row.addWidget(restore)
         v.addLayout(row)
         note = QLabel("A cópia é uma pasta comum (pendrive, HD externo, OneDrive), sem senha: quem tiver a pasta "
-                      "lê as notas. Guarde-a num lugar só seu. Restaurar não duplica notas: fica a versão mais nova "
-                      "de cada uma, e o que não conferir com o original é recusado.")
+                      "lê os documentos. Guarde-a num lugar só seu. Restaurar não duplica documentos: fica a versão mais nova "
+                      "de cada um, e o que não conferir com o original é recusado.")
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.MUTED};")
         v.addWidget(note)
@@ -140,7 +140,7 @@ class SettingsDialog(QDialog):
             box.setWindowTitle("Cópia de segurança")
             box.setText("Sem o cofre, a cópia sai sem cifra.")
             box.setInformativeText("Quem tiver acesso à pasta da cópia (OneDrive, pendrive, outro computador) consegue "
-                                   "ler as notas e as mídias. Com o cofre ligado (Ajustes › Segurança), a cópia sai "
+                                   "ler os documentos e as mídias. Com o cofre ligado (Ajustes › Segurança), a cópia sai "
                                    "cifrada e só abre com a senha.")
             box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
             go = box.addButton("Copiar sem cifra", QMessageBox.ButtonRole.AcceptRole)
@@ -166,7 +166,7 @@ class SettingsDialog(QDialog):
             return
         self.window.sidebar.refresh()
         rejected = getattr(self.window.store, "restore_rejected", [])
-        msg = f"{n} nota(s) trazidas da cópia."
+        msg = f"{n} documento(s) trazido(s) da cópia."
         if rejected:
             msg += (f"\n\n{len(rejected)} item(ns) da cópia foram recusados por não conferirem (conteúdo diferente "
                     "do esperado, formato estranho ou tamanho fora do limite). Se a cópia foi feita por você e não "

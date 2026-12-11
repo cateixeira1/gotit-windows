@@ -37,16 +37,16 @@ class EmptyState(QWidget):
         title = QLabel("Got It!")
         title.setFont(theme.ui_font(22, True))
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub = QLabel("Escreva, desenhe, grave e junte tudo numa nota.")
+        sub = QLabel("Escreva, desenhe, grave e junte tudo num documento.")
         sub.setStyleSheet(f"color: {theme.MUTED};")
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         row = QHBoxLayout()
         row.addStretch()
-        for icon, text, fn in (("plus", "Nova nota", window.new_note), ("simple", "Nova nota simples", window.new_simple_note),
+        for icon, text, fn in (("plus", "Novo documento", window.new_note), ("simple", "Nova nota", window.new_simple_note),
                                ("teia", "Nova Teia", lambda: window.new_teia([])),
                                ("word", "Abrir do Word", window.open_docx_dialog)):
             b = QPushButton(icons.icon(icon), text)
-            if text == "Nova nota":
+            if text == "Novo documento":
                 b.setProperty("primary", True)
                 b.setIcon(icons.icon(icon, "#FFFFFF"))
             b.clicked.connect(fn)
@@ -213,7 +213,7 @@ class MainWindow(QMainWindow):
             self.sidebar.refresh()
             self.open_note(made[-1])
             self.editor.toast("PDF recebido do Prumo PDF, guardado no cofre." if len(made) == 1 else
-                              f"{len(made)} PDFs recebidos do Prumo PDF, cada um numa nota nova.", 4500)
+                              f"{len(made)} PDFs recebidos do Prumo PDF, cada um num documento novo.", 4500)
 
     def note_from_pdf(self, data: bytes, title: str, zone: str | None = None) -> str | None:
         """Uma nota nova com o PDF recebido (a mídia entra cifrada, com o cofre, e passa pelo leitor isolado)."""
@@ -260,7 +260,7 @@ class MainWindow(QMainWindow):
         return len(self.store.notes(kind=kind)) + len([n for n in self.store.notes(trashed=True) if n.kind == kind])
 
     def new_note(self) -> None:
-        doc = model.new_document(f"Nota {len(self.store.notes(kind='note')) + 1}")
+        doc = model.new_document(f"Documento {len(self.store.notes(kind='note')) + 1}")
         self.store.create(doc, self.sidebar.folder_id)
         self.sidebar.browsing = None
         self.open_note(doc["id"])
@@ -295,8 +295,8 @@ class MainWindow(QMainWindow):
         same = self.store.notes_from_file(path)
         if same:
             box = QMessageBox(QMessageBox.Icon.Question, "Word",
-                              f"“{Path(path).name}” já foi aberto como a nota “{same[0].title}”.", parent=self)
-            go = box.addButton("Abrir a nota", QMessageBox.ButtonRole.AcceptRole)
+                              f"“{Path(path).name}” já foi aberto como o documento “{same[0].title}”.", parent=self)
+            go = box.addButton("Abrir o documento", QMessageBox.ButtonRole.AcceptRole)
             again = box.addButton("Abrir o arquivo de novo", QMessageBox.ButtonRole.ActionRole)
             box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
             box.exec()
@@ -330,11 +330,11 @@ class MainWindow(QMainWindow):
         self.open_note(doc["id"])
         if result.losses:
             QMessageBox.information(self, "Aberto do Word",
-                                    "A nota foi criada a partir do arquivo. Ficou de fora o que o Got It! ainda não tem:\n• "
+                                    "O documento foi criado a partir do arquivo. Ficou de fora o que o Got It! ainda não tem:\n• "
                                     + "\n• ".join(result.losses)
                                     + "\n\nO arquivo original não foi mudado.")
         else:
-            self.editor.toast("Aberto do Word. Menu da nota › Salvar no arquivo do Word (Ctrl+S) grava de volta.", 5000)
+            self.editor.toast("Aberto do Word. Menu do documento › Salvar no arquivo do Word (Ctrl+S) grava de volta.", 5000)
 
     def dragEnterEvent(self, event) -> None:
         if any(u.toLocalFile().lower().endswith(".docx") for u in event.mimeData().urls()):
@@ -365,7 +365,7 @@ class MainWindow(QMainWindow):
             return
         doc = self.store.load(doc_id)
         if doc is None:
-            QMessageBox.information(self, "Nota", "Esta nota não existe mais.")
+            QMessageBox.information(self, "Documento", "Este documento não existe mais.")
             return
         info = self.store.info(doc_id)
         if info and info.trashed_at:

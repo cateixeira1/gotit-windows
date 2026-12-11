@@ -67,7 +67,7 @@ def connect(window, parent=None) -> bool:
         return _broken(window, parent, ex, exc)
     if current is not None:
         idx = _ask(parent, TITLE, f"O cofre do Prumo PDF ({current['vault_id'][:8]}) está conectado a este. "
-                                  "As notas mandadas ao Prumo saem cifradas.",
+                                  "Os documentos mandados ao Prumo saem cifrados.",
                    [("Fechar", QMessageBox.ButtonRole.RejectRole),
                     ("Desconectar", QMessageBox.ButtonRole.DestructiveRole),
                     ("Conectar de novo", QMessageBox.ButtonRole.AcceptRole)])
@@ -96,7 +96,7 @@ def connect(window, parent=None) -> bool:
     if idx != 1:
         return False
     ex.connect(card)
-    _toast(window, "Prumo PDF conectado: as notas mandadas a ele saem cifradas.")
+    _toast(window, "Prumo PDF conectado: os documentos mandados a ele saem cifrados.")
     return True
 
 
@@ -118,7 +118,7 @@ def status_text(window) -> str | None:
         p = ex.partner(PEER)
     except Exception:  # noqa: BLE001
         return None
-    return f"Conectado ao cofre do Prumo PDF ({p['vault_id'][:8]}): as notas mandadas a ele saem cifradas." if p else None
+    return f"Conectado ao cofre do Prumo PDF ({p['vault_id'][:8]}): os documentos mandados a ele saem cifrados." if p else None
 
 
 def partner(window) -> dict | None:
