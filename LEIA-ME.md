@@ -11,32 +11,43 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
-### Novidade (sobre a 0.5.3): documentos e notas
+### Novidades da 0.6.1 (tudo junto)
+A 0.6.1 junta numa versão só o trabalho recente: os nomes novos (documentos e notas), a nuvem, a galeria de
+cabeçalhos e rodapés e o ícone no tamanho normal, sobre a 0.5.3 (Word, envios cifrados e correções da auditoria).
+
+#### Documentos e notas
 - Os nomes mudaram no app: o que era “nota” agora é **documento** e a antiga “nota simples” agora é **nota**
   (menu: **Novo documento** e **Nova nota**). Só os textos da tela mudaram: os arquivos, a biblioteca, as cópias
   de segurança e os links entre documentos continuam iguais.
 
-### Novidades da 0.6.0 (nuvem)
+#### Nuvem
 - **Ajustes › Nuvem › Escolher nuvem…**: como no Prumo PDF, o Got It! encontra o OneDrive, o Google Drive, o iCloud
-  Drive e o Dropbox instalados no computador (ou qualquer pasta sincronizada, em “Outra pasta…”) e guarda as notas
-  numa pasta **Got It** dentro da nuvem. É o backup automático e também a sincronização: no outro computador, escolha
-  a mesma nuvem no Got It! e as notas, as pastas e as mídias aparecem lá. Ele sincroniza ao abrir, a cada minuto,
-  logo depois de gravar uma nota e ao fechar.
-- **Com o cofre, tudo vai cifrado**: o conteúdo e o título das notas, os nomes das pastas e as mídias. Na nuvem só abrem
-  com a senha do cofre. O outro computador passa a usar o mesmo cofre (o Got It! pede a senha dele uma vez). Uma
-  pasta da nuvem cifrada nunca recebe nada sem cifra; se ela estava sem cifra e o cofre for ligado, ela é cifrada
-  (a nuvem pode guardar versões antigas no histórico dela: o Got It! avisa).
-- **Sem o cofre**, o Got It! avisa antes que as notas vão sem cifra e oferece ligar o cofre primeiro.
-- A mesma nota editada em dois computadores ao mesmo tempo não se perde: fica a mais nova e a outra vira uma nota
-  “(conflito …)”. Nota apagada em outro computador vai para a Lixeira deste.
-- O banco de notas continua fora da nuvem (um banco aberto sincronizado arquivo a arquivo pode se corromper): na
-  nuvem fica um arquivo por nota e por pasta. Tudo o que vem de lá passa pelas mesmas conferências da restauração
-  de cópia. Formato: `docs/nuvem-gotit-v1.md`. O Got It! para iPhone e iPad ainda não lê esta pasta.
+  Drive e o Dropbox instalados no computador (ou qualquer pasta sincronizada, em “Outra pasta…”) e guarda os
+  documentos e as notas numa pasta **Got It** dentro da nuvem. É o backup automático e também a sincronização: no
+  outro computador, escolha a mesma nuvem no Got It! e os documentos, as pastas e as mídias aparecem lá. Ele
+  sincroniza ao abrir, a cada minuto, logo depois de gravar e ao fechar.
+- **Com o cofre, tudo vai cifrado**: o conteúdo e o título dos documentos, os nomes das pastas e as mídias. Na nuvem
+  só abrem com a senha do cofre. O outro computador passa a usar o mesmo cofre (o Got It! pede a senha dele uma vez).
+  Uma pasta da nuvem cifrada nunca recebe nada sem cifra; se ela estava sem cifra e o cofre for ligado, ela é
+  cifrada (a nuvem pode guardar versões antigas no histórico dela: o Got It! avisa).
+- **Sem o cofre**, o Got It! avisa antes que os documentos vão sem cifra e oferece ligar o cofre primeiro.
+- O mesmo documento editado em dois computadores ao mesmo tempo não se perde: fica o mais novo e o outro vira um
+  documento “(conflito …)”. O que for apagado em outro computador vai para a Lixeira deste.
+- O banco do Got It! continua fora da nuvem (um banco aberto sincronizado arquivo a arquivo pode se corromper): na
+  nuvem fica um arquivo por documento e por pasta. Tudo o que vem de lá passa pelas mesmas conferências da
+  restauração de cópia. Formato: `docs/nuvem-gotit-v1.md`. O Got It! para iPhone e iPad ainda não lê esta pasta.
 
-### Novidade: galeria de cabeçalhos e rodapés e cabeçalho/rodapé padrão
-- Em **Cabeçalho e rodapé**, o botão **Da galeria…** mostra as imagens guardadas no app (PNG, JPG…), como no Word. Toda imagem escolhida por **Arquivo…** já fica guardada na galeria; nela dá para guardar outras, renomear e tirar (tirar não muda os documentos que já usam a imagem).
-- **Usar este cabeçalho (ou rodapé) em todo documento novo**: o documento novo já abre com ele (a nota simples e a Teia não). Desmarcar deixa de ter padrão.
-- Com o cofre ligado, a galeria e os padrões ficam cifrados no banco, e as imagens são mídias cifradas como as outras. A cópia de segurança leva a galeria.
+#### Galeria de cabeçalhos e rodapés e cabeçalho/rodapé padrão
+- Em **Cabeçalho e rodapé**, o botão **Da galeria…** mostra as imagens guardadas no app (PNG, JPG…), como no Word.
+  Toda imagem escolhida por **Arquivo…** já fica guardada na galeria; nela dá para guardar outras, renomear e tirar
+  (tirar não muda os documentos que já usam a imagem).
+- **Usar este cabeçalho (ou rodapé) em todo documento novo**: o documento novo já abre com ele (a nota e a Teia não).
+  Desmarcar deixa de ter padrão.
+- Com o cofre ligado, a galeria e os padrões ficam cifrados no banco, e as imagens são mídias cifradas como as
+  outras. A cópia de segurança leva a galeria.
+
+#### Ícone
+- O ícone do Got It! no Windows ficou do tamanho dos outros (preenche o quadro como o do Prumo PDF).
 
 ### Novidades da 0.5.3 (Word + envios + mídia do cofre)
 - Junta a 0.5.2 (Word) com as correções dos envios cifrados: código de conferência maior (a impressão de cada

@@ -161,14 +161,14 @@ class NeedsVault(SyncError):
     """A pasta da nuvem está num cofre e este computador ainda não tem cofre: adotar o da nuvem (nuvem_ui)."""
 
     def __init__(self, keyfile: Path):
-        super().__init__("As notas desta nuvem estão no cofre de outro computador. Para sincronizar, ligue aqui "
+        super().__init__("Os documentos desta nuvem estão no cofre de outro computador. Para sincronizar, ligue aqui "
                          "o mesmo cofre (com a mesma senha).")
         self.keyfile = keyfile
 
 
 class OtherVault(SyncError):
     def __init__(self):
-        super().__init__("As notas desta nuvem estão num cofre diferente do cofre deste computador. Escolha outra "
+        super().__init__("Os documentos desta nuvem estão num cofre diferente do cofre deste computador. Escolha outra "
                          "pasta na nuvem ou use o Got It! com o mesmo cofre nos dois computadores.")
 
 
@@ -536,7 +536,7 @@ class Sync:
         import safehtml
         doc = safehtml.clean_document(doc)
         doc["id"] = model.new_id()
-        doc["title"] = f"{doc.get('title') or 'Nota'} (conflito {time.strftime('%d/%m %H:%M')})"[:200]
+        doc["title"] = f"{doc.get('title') or 'Documento'} (conflito {time.strftime('%d/%m %H:%M')})"[:200]
         folder = data.get("folder_id") if store_mod._valid_id(data.get("folder_id")) and st.folder(data.get("folder_id")) else None
         st.create(doc, folder)
         res.conflicts += 1
@@ -577,7 +577,7 @@ class Sync:
                 try:
                     stamp, data = self._read_item(kind, item_id, path, allow_plain)
                 except (OSError, ValueError, UnicodeDecodeError):
-                    st.restore_rejected.append(f"{'nota' if kind == 'note' else 'pasta'} {item_id[:40]!r} da nuvem")
+                    st.restore_rejected.append(f"{'documento' if kind == 'note' else 'pasta'} {item_id[:40]!r} da nuvem")
                     cloud_changed = False
                     stamp = None
                 if stamp is not None and k is not None and stamp == k["stamp"]:

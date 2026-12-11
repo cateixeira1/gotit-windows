@@ -108,10 +108,10 @@ class CloudSync(QObject):
                 if fresh is not None:
                     w.editor.open_document(fresh)          # a versão que chegou de outro computador
             if res.conflicts:
-                w.editor.toast("A mesma nota foi editada em dois computadores: as duas versões ficaram, uma com "
+                w.editor.toast("O mesmo documento foi editado em dois computadores: as duas versões ficaram, uma com "
                                "“(conflito …)” no nome.", 6000)
         if res.sealed_now:
-            QMessageBox.information(w, "Nuvem", "As notas na nuvem agora estão cifradas com o cofre.\n\n"
+            QMessageBox.information(w, "Nuvem", "Os documentos na nuvem agora estão cifrados com o cofre.\n\n"
                                     "A nuvem pode guardar por um tempo versões antigas, sem cifra, dos arquivos de "
                                     "antes (histórico de versões e lixeira da nuvem). Para não sobrar cópia sem cifra, "
                                     "esvazie a lixeira da nuvem e apague o histórico da pasta “Got It” no site dela.")
@@ -121,8 +121,8 @@ class CloudSync(QObject):
     def status(self) -> tuple[str, str]:
         """(texto, cor) para os Ajustes."""
         if self.sync is None:
-            return ("As notas ficam só neste computador. Escolha uma nuvem para ter backup automático e as mesmas "
-                    "notas em outro computador com o Got It!.", theme.MUTED)
+            return ("Os documentos ficam só neste computador. Escolha uma nuvem para ter backup automático e os mesmos "
+                    "documentos em outro computador com o Got It!.", theme.MUTED)
         where = nuvem.cloud_of(self.sync.root) or "pasta escolhida"
         if self.error:
             return (f"{where}: {self.error}", theme.DANGER)
@@ -133,9 +133,9 @@ class CloudSync(QObject):
         when = time.strftime("%H:%M", time.localtime(self.last.at))
         text = f"Sincronizado com o {where} às {when}."
         if self.window.store.sealed:
-            text += " As notas vão cifradas: na nuvem, só abrem com a senha do cofre."
+            text += " Os documentos vão cifrados: na nuvem, só abrem com a senha do cofre."
         else:
-            text += " Sem o cofre, as notas vão sem cifra: quem entrar na sua conta da nuvem consegue lê-las."
+            text += " Sem o cofre, os documentos vão sem cifra: quem entrar na sua conta da nuvem consegue lê-los."
         if self.last.media_waiting:
             text += f" {self.last.media_waiting} mídia(s) ainda chegando pela nuvem."
         if self.last.rejected:
@@ -187,8 +187,8 @@ class ChooseDialog(QDialog):
         current = self.window.cloud.root
         current_name = nuvem.cloud_of(current, clouds) if current else None
         self.lay.addWidget(_muted(
-            "As notas ficam numa pasta “Got It” dentro da nuvem escolhida: é o backup e também a sincronização. "
-            "No outro computador, escolha a mesma nuvem no Got It! e as notas, as pastas e as mídias aparecem lá."))
+            "Os documentos e as notas ficam numa pasta “Got It” dentro da nuvem escolhida: é o backup e também a sincronização. "
+            "No outro computador, escolha a mesma nuvem no Got It! e os documentos, as pastas e as mídias aparecem lá."))
         self.lay.addWidget(_muted("1. Clique em “Entrar ou instalar” e entre na sua conta pelo aplicativo da nuvem.  "
                                   "2. Volte aqui e clique em “Procurar de novo”.  3. Clique em “Usar”."))
         for info in nuvem.CLOUD_APPS:
@@ -277,9 +277,9 @@ def start(window, root: Path, parent) -> bool:
     elif not window.store.sealed:
         box = QMessageBox(parent)
         box.setWindowTitle("Nuvem")
-        box.setText("Sem o cofre, as notas vão para a nuvem sem cifra.")
+        box.setText("Sem o cofre, os documentos vão para a nuvem sem cifra.")
         box.setInformativeText("Quem entrar na sua conta da nuvem (ou a própria empresa da nuvem) consegue ler as "
-                               "notas, as imagens, os PDFs, os áudios e os vídeos. Com o cofre, tudo vai cifrado e "
+                               "documentos, as imagens, os PDFs, os áudios e os vídeos. Com o cofre, tudo vai cifrado e "
                                "só abre com a sua senha, também no outro computador.")
         box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
         seal = box.addButton("Ligar o cofre antes (recomendado)", QMessageBox.ButtonRole.AcceptRole)
@@ -292,7 +292,7 @@ def start(window, root: Path, parent) -> bool:
         elif box.clickedButton() is not plain:
             return False
     elif state == "cifrar":
-        QMessageBox.information(parent, "Nuvem", "Esta pasta da nuvem tem notas sem cifra, de um computador sem o "
+        QMessageBox.information(parent, "Nuvem", "Esta pasta da nuvem tem documentos sem cifra, de um computador sem o "
                                 "cofre. Com o cofre ligado aqui, ela passa a ser cifrada; o computador sem cofre deixa "
                                 "de sincronizar até ligar o mesmo cofre.")
     window.cloud.connect_to(root)
@@ -305,8 +305,8 @@ def _enable_vault(window, parent) -> bool:
         QMessageBox.information(parent, "Nuvem", "Ligue o cofre em Ajustes › Segurança (“Ligar o cofre…”) e depois "
                                 "escolha a nuvem de novo.")
         return False
-    pw = vault_ui.ask_new_password(parent, "Senha do cofre", "Esta senha abre o Got It! e cifra as notas, aqui e na "
-                                   "nuvem. Guarde-a bem: no outro computador, ela abre as mesmas notas.")
+    pw = vault_ui.ask_new_password(parent, "Senha do cofre", "Esta senha abre o Got It! e cifra os documentos, aqui e na "
+                                   "nuvem. Guarde-a bem: no outro computador, ela abre os mesmos documentos.")
     if not pw:
         return False
     vault_ui.enable_vault(window, pw)
@@ -320,8 +320,8 @@ def adopt_vault(window, keyfile: Path, parent) -> bool:
         QMessageBox.warning(parent, "Nuvem", str(nuvem.OtherVault()))
         return False
     if QMessageBox.question(parent, "Nuvem",
-                            "As notas desta nuvem estão no cofre de outro computador. Para sincronizar, este computador "
-                            "passa a usar o mesmo cofre: as notas daqui também ficam cifradas e o Got It! passa a "
+                            "Os documentos desta nuvem estão no cofre de outro computador. Para sincronizar, este computador "
+                            "passa a usar o mesmo cofre: os documentos daqui também ficam cifrados e o Got It! passa a "
                             "pedir a senha desse cofre ao abrir.\n\nContinuar?") != QMessageBox.StandardButton.Yes:
         return False
     try:
@@ -378,7 +378,7 @@ def settings_group(dialog, window) -> QGroupBox:
         refresh()
 
     def do_stop():
-        if QMessageBox.question(dialog, "Nuvem", "Parar de sincronizar? As notas continuam neste computador e a pasta "
+        if QMessageBox.question(dialog, "Nuvem", "Parar de sincronizar? Os documentos continuam neste computador e a pasta "
                                 "“Got It” continua na nuvem (apague-a por lá, se quiser).") == QMessageBox.StandardButton.Yes:
             cloud.disconnect()
 
