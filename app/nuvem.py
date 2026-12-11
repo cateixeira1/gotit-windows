@@ -536,7 +536,7 @@ class Sync:
         import safehtml
         doc = safehtml.clean_document(doc)
         doc["id"] = model.new_id()
-        doc["title"] = f"{doc.get('title') or 'Documento'} (conflito {time.strftime('%d/%m %H:%M')})"[:200]
+        doc["title"] = f"{doc.get('title') or model.words(doc).Noun} (conflito {time.strftime('%d/%m %H:%M')})"[:200]
         folder = data.get("folder_id") if store_mod._valid_id(data.get("folder_id")) and st.folder(data.get("folder_id")) else None
         st.create(doc, folder)
         res.conflicts += 1
