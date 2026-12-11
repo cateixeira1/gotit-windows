@@ -120,6 +120,8 @@ class MainWindow(QMainWindow):
         self.lock = applock.AppLock(self)          # senha para abrir e esconder em capturas (G08)
         if self.lock.enabled and not self.store.sealed:     # com o cofre, a senha já foi pedida em main.py
             self.lock.lock_now()
+        import nuvem_ui
+        self.cloud = nuvem_ui.CloudSync(self)      # 0.6.0: backup e sincronização pela nuvem
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -403,6 +405,7 @@ class MainWindow(QMainWindow):
 
     def _saved(self, doc_id: str) -> None:
         self.ai.note_saved(doc_id)
+        self.cloud.note_saved()
         if self.editor.doc is not None:
             self.setWindowTitle(f"{self.editor.doc['title']} — {core.APP_NAME}")
         self._sidebar_refresh.start()
@@ -556,6 +559,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ fechar
     def closeEvent(self, e):
         self.editor.save_now()
+        self.cloud.stop()
+        self.cloud.run()                     # o que mudou por último vai para a nuvem antes de fechar
         for t in (self._sidebar_refresh, self.sidebar.search_timer, self.gc_timer, self.editor.save_timer,
                   self.editor.thumb_timer, self.editor.state_timer, self.editor.ink_timer):
             t.stop()

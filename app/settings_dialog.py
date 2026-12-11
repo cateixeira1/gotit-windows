@@ -1,4 +1,4 @@
-"""Ajustes: ao abrir o app, fonte padrão, biblioteca e cópia de segurança, inteligência local
+"""Ajustes: ao abrir o app, fonte padrão, biblioteca e cópia de segurança, nuvem (0.6.0), inteligência local
 (modelos baixados só quando pedidos) e sobre."""
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ class SettingsDialog(QDialog):
         path = QLabel(str(window.store.data_dir))
         path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         path.setWordWrap(True)
-        v.addWidget(QLabel("As notas ficam só neste computador, na pasta:"))
+        v.addWidget(QLabel("A biblioteca deste computador fica na pasta:"))
         v.addWidget(path)
         row = QHBoxLayout()
         open_btn = QPushButton("Abrir a pasta")
@@ -88,6 +88,9 @@ class SettingsDialog(QDialog):
         note.setStyleSheet(f"color: {theme.MUTED};")
         v.addWidget(note)
         lay.addWidget(g)
+
+        import nuvem_ui
+        lay.addWidget(nuvem_ui.settings_group(self, window))
 
         import applock
         lay.addWidget(applock.settings_group(self, window.lock))

@@ -21,7 +21,7 @@ from pathlib import Path
 import model
 import vault as vault_mod
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SEARCH_INDEX_VERSION = 1
 
 
@@ -367,6 +367,13 @@ class Store:
                 CREATE TABLE IF NOT EXISTS clean_assets(
                     original TEXT PRIMARY KEY, clean TEXT, status TEXT NOT NULL, detail TEXT, at REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS asset_zone(digest TEXT PRIMARY KEY, zone TEXT NOT NULL);
+                -- 0.6.0 (nuvem.py): o que cada nota e pasta era na última sincronização (assinatura local, carimbo
+                -- combinado e assinatura do arquivo da nuvem) e as apagadas para sempre que a nuvem ainda tem
+                CREATE TABLE IF NOT EXISTS sync_items(
+                    kind TEXT NOT NULL, id TEXT NOT NULL, local_sig TEXT, stamp TEXT, cloud_sig TEXT,
+                    PRIMARY KEY(kind, id));
+                CREATE TABLE IF NOT EXISTS sync_gone(kind TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL,
+                    PRIMARY KEY(kind, id));
                 PRAGMA user_version={SCHEMA_VERSION};
                 COMMIT;
             """)
@@ -508,6 +515,12 @@ class Store:
         with self._tx():
             self._unindex(doc_id)
             self.db.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+            self._gone("note", doc_id)
+
+    def _gone(self, kind: str, item_id: str) -> None:
+        """Apagada aqui: a sincronização (nuvem.py) avisa a nuvem, se ela já tinha a nota ou a pasta."""
+        if self.db.execute("SELECT 1 FROM sync_items WHERE kind=? AND id=?", (kind, item_id)).fetchone():
+            self.db.execute("INSERT OR REPLACE INTO sync_gone(kind, id, at) VALUES(?,?,?)", (kind, item_id, model.now_iso()))
 
     def empty_trash(self) -> int:
         ids = [r["id"] for r in self.db.execute("SELECT id FROM documents WHERE trashed_at IS NOT NULL")]
@@ -588,6 +601,7 @@ class Store:
             self.db.execute("UPDATE documents SET folder_id=? WHERE folder_id=?", (f.parent_id, folder_id))
             self.db.execute("UPDATE folders SET parent_id=? WHERE parent_id=?", (f.parent_id, folder_id))
             self.db.execute("DELETE FROM folders WHERE id=?", (folder_id,))
+            self._gone("folder", folder_id)
 
     def move_note(self, doc_id: str, folder_id: str | None) -> None:
         self.db.execute("UPDATE documents SET folder_id=? WHERE id=?", (folder_id, doc_id))
