@@ -122,11 +122,110 @@ class PageSetupDialog(QDialog):
         return out
 
 
+class BandGalleryDialog(QDialog):
+    """Galeria de imagens guardadas para cabeçalho e rodapé (como as do Word): escolher uma, guardar outra,
+    renomear ou tirar da galeria. Tirar da galeria não muda os documentos que já usam a imagem."""
+
+    def __init__(self, gallery, parent=None):
+        super().__init__(parent)
+        self.gallery = gallery
+        self.setWindowTitle("Imagens de cabeçalho e rodapé")
+        self.setMinimumSize(620, 440)
+        lay = QVBoxLayout(self)
+        self.list = QListWidget()
+        self.list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.list.setIconSize(QSize(180, 64))
+        self.list.setGridSize(QSize(200, 100))
+        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.list.setMovement(QListWidget.Movement.Static)
+        self.list.setWordWrap(True)
+        self.list.itemDoubleClicked.connect(lambda _it: self.accept())
+        lay.addWidget(self.list, 1)
+        self.empty = QLabel("Nenhuma imagem guardada ainda. Use “Guardar imagem…” para trazer um PNG ou outra imagem.")
+        self.empty.setWordWrap(True)
+        self.empty.setStyleSheet(f"color: {theme.MUTED};")
+        lay.addWidget(self.empty)
+        row = QHBoxLayout()
+        add = QPushButton("Guardar imagem…")
+        self.rename_btn = QPushButton("Renomear")
+        self.remove_btn = QPushButton("Tirar da galeria")
+        add.clicked.connect(self._add)
+        self.rename_btn.clicked.connect(self._rename)
+        self.remove_btn.clicked.connect(self._remove)
+        row.addWidget(add)
+        row.addWidget(self.rename_btn)
+        row.addWidget(self.remove_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
+        box = buttons(self, "Usar esta imagem")
+        self.ok = box.button(QDialogButtonBox.StandardButton.Ok)
+        lay.addWidget(box)
+        self.list.currentItemChanged.connect(lambda *_: self._enable())
+        self._fill()
+
+    def _fill(self, select: str | None = None) -> None:
+        self.list.clear()
+        for item in self.gallery.items():
+            it = QListWidgetItem(item["name"])
+            img = self.gallery.thumb(item["digest"])
+            if img is not None and not img.isNull():
+                it.setIcon(QIcon(QPixmap.fromImage(img)))
+            it.setData(Qt.ItemDataRole.UserRole, item)
+            it.setToolTip(item["name"])
+            self.list.addItem(it)
+            if item["digest"] == select:
+                self.list.setCurrentItem(it)
+        if self.list.currentItem() is None and self.list.count():
+            self.list.setCurrentRow(0)
+        self.empty.setVisible(self.list.count() == 0)
+        self._enable()
+
+    def _enable(self) -> None:
+        on = self.list.currentItem() is not None
+        for b in (self.ok, self.rename_btn, self.remove_btn):
+            b.setEnabled(on)
+
+    def _current(self) -> dict | None:
+        it = self.list.currentItem()
+        return it.data(Qt.ItemDataRole.UserRole) if it else None
+
+    def _add(self) -> None:
+        digest = self.gallery.add_file()
+        if digest:
+            self._fill(digest)
+
+    def _rename(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+        cur = self._current()
+        if not cur:
+            return
+        name, ok = QInputDialog.getText(self, "Renomear", "Nome da imagem", text=cur["name"])
+        if ok and name.strip():
+            self.gallery.rename(cur["id"], name.strip())
+            self._fill(cur["digest"])
+
+    def _remove(self) -> None:
+        cur = self._current()
+        if not cur:
+            return
+        if QMessageBox.question(self, "Tirar da galeria", f"Tirar “{cur['name']}” da galeria? Os documentos que já "
+                                "usam esta imagem continuam com ela.") != QMessageBox.StandardButton.Yes:
+            return
+        self.gallery.remove(cur["id"])
+        self._fill()
+
+    def chosen(self) -> str | None:
+        cur = self._current()
+        return cur["digest"] if cur else None
+
+
 class BandEditor(QWidget):
-    def __init__(self, band: dict | None, pick_image, parent=None):
+    def __init__(self, band: dict | None, pick_image, parent=None, gallery=None, is_default: bool = False,
+                 what: str = "cabeçalho"):
         super().__init__(parent)
         band = band or {}
         self.pick_image = pick_image
+        self.gallery = gallery
         self.image = band.get("image")
         self.pdf = band.get("pdf")
         form = QFormLayout(self)
@@ -145,33 +244,73 @@ class BandEditor(QWidget):
         self.size.setSuffix(" pt")
         self.size.setValue(int(band.get("fontSize") or 10))
         row = QHBoxLayout()
-        self.image_label = QLabel(self._image_text())
-        choose = QPushButton("Escolher imagem ou PDF…")
+        self.preview = QLabel()
+        self.preview.setFixedSize(150, 44)
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setStyleSheet(f"border: 1px solid {theme.MUTED}; border-radius: 4px;")
+        self.image_label = QLabel()
+        self.image_label.setWordWrap(True)
+        col = QVBoxLayout()
+        btns = QHBoxLayout()
+        if gallery is not None:
+            from_gallery = QPushButton("Da galeria…")
+            from_gallery.setToolTip("Escolher uma imagem já guardada no app")
+            from_gallery.clicked.connect(self._from_gallery)
+            btns.addWidget(from_gallery)
+        choose = QPushButton("Arquivo…")
+        choose.setToolTip("Imagem (PNG, JPG…) ou a primeira página de um PDF. A imagem fica guardada na galeria.")
         clear = QPushButton("Tirar")
         choose.clicked.connect(self._choose)
         clear.clicked.connect(self._clear)
-        row.addWidget(self.image_label, 1)
-        row.addWidget(choose)
-        row.addWidget(clear)
+        btns.addWidget(choose)
+        btns.addWidget(clear)
+        btns.addStretch(1)
+        col.addWidget(self.image_label)
+        col.addLayout(btns)
+        row.addWidget(self.preview)
+        row.addLayout(col, 1)
         form.addRow("Texto", self.text)
         form.addRow("Alinhamento", self.align)
         form.addRow("Tamanho da letra", self.size)
         form.addRow("Altura", self.height)
         form.addRow("Imagem", row)
+        self.default = QCheckBox(f"Usar este {what} em todo documento novo")
+        self.default.setChecked(is_default)
+        form.addRow(self.default)
+        self._show_image()
 
     def _image_text(self):
-        return "Imagem escolhida" if self.image else "Primeira página do PDF" if self.pdf else "Nenhuma"
+        if self.image:
+            name = self.gallery.name_of(self.image) if self.gallery is not None else None
+            return f"“{name}” (galeria)" if name else "Imagem escolhida"
+        return "Primeira página do PDF" if self.pdf else "Nenhuma"
+
+    def _show_image(self) -> None:
+        self.image_label.setText(self._image_text())
+        img = self.gallery.thumb(self.image) if self.gallery is not None and self.image else None
+        if img is not None and not img.isNull():
+            self.preview.setPixmap(QPixmap.fromImage(img).scaled(146, 40, Qt.AspectRatioMode.KeepAspectRatio,
+                                                                 Qt.TransformationMode.SmoothTransformation))
+        else:
+            self.preview.clear()
+            self.preview.setText("PDF" if self.pdf else "—")
 
     def _choose(self):
         got = self.pick_image()
         if got:
             kind, digest = got
             self.image, self.pdf = (digest, None) if kind == "image" else (None, digest)
-            self.image_label.setText(self._image_text())
+            self._show_image()
+
+    def _from_gallery(self):
+        dlg = BandGalleryDialog(self.gallery, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.chosen():
+            self.image, self.pdf = dlg.chosen(), None
+            self._show_image()
 
     def _clear(self):
         self.image = self.pdf = None
-        self.image_label.setText(self._image_text())
+        self._show_image()
 
     def value(self) -> dict | None:
         band = {"text": self.text.text().strip(), "alignment": self.align.currentData(), "height": self.height.value() * CM,
@@ -184,14 +323,19 @@ class BandEditor(QWidget):
 
 
 class HeaderFooterDialog(QDialog):
-    def __init__(self, canvas: dict, pick_image, tab: int = 0, parent=None):
+    def __init__(self, canvas: dict, pick_image, tab: int = 0, parent=None, gallery=None, defaults: dict | None = None):
         super().__init__(parent)
         self.setWindowTitle("Cabeçalho, rodapé e números de página")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(560)
+        defaults = defaults or {}
+        self.defaults = defaults
         lay = QVBoxLayout(self)
         tabs = QTabWidget()
-        self.header = BandEditor(canvas.get("header"), pick_image)
-        self.footer = BandEditor(canvas.get("footer"), pick_image)
+        self.header = BandEditor(canvas.get("header"), pick_image, gallery=gallery, what="cabeçalho",
+                                 is_default=bool(defaults.get("header")) and model.same_band(canvas.get("header"), defaults.get("header")))
+        self.footer = BandEditor(canvas.get("footer"), pick_image, gallery=gallery, what="rodapé",
+                                 is_default=bool(defaults.get("footer")) and model.same_band(canvas.get("footer"), defaults.get("footer")))
+        self._was_default = {"header": self.header.default.isChecked(), "footer": self.footer.default.isChecked()}
         tabs.addTab(self.header, "Cabeçalho")
         tabs.addTab(self.footer, "Rodapé")
         nums = QWidget()
@@ -253,6 +397,22 @@ class HeaderFooterDialog(QDialog):
                               "format": self.fmt.currentData(), "start": self.start.value(),
                               "skipFirst": self.skip.isChecked(), "size": self.num_size.value()} if self.numbered.isChecked() else None
         return out
+
+    def result_defaults(self) -> dict | None:
+        """Os padrões novos de cabeçalho e rodapé, ou None se nada mudou. Marcar “Usar … em todo documento
+        novo” guarda a faixa como está; desmarcar (onde ela era a padrão) deixa de ter padrão."""
+        out = {"header": self.defaults.get("header"), "footer": self.defaults.get("footer")}
+        changed = False
+        for key, editor in (("header", self.header), ("footer", self.footer)):
+            if editor.default.isChecked():
+                band = editor.value()
+                if not model.same_band(band, out[key]):
+                    out[key] = band
+                    changed = True
+            elif self._was_default[key]:
+                out[key] = None
+                changed = True
+        return out if changed else None
 
 
 class PaperDialog(QDialog):

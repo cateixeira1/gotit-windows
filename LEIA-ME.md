@@ -33,6 +33,11 @@ O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os
   nuvem fica um arquivo por nota e por pasta. Tudo o que vem de lá passa pelas mesmas conferências da restauração
   de cópia. Formato: `docs/nuvem-gotit-v1.md`. O Got It! para iPhone e iPad ainda não lê esta pasta.
 
+### Novidade: galeria de cabeçalhos e rodapés e cabeçalho/rodapé padrão
+- Em **Cabeçalho e rodapé**, o botão **Da galeria…** mostra as imagens guardadas no app (PNG, JPG…), como no Word. Toda imagem escolhida por **Arquivo…** já fica guardada na galeria; nela dá para guardar outras, renomear e tirar (tirar não muda os documentos que já usam a imagem).
+- **Usar este cabeçalho (ou rodapé) em todo documento novo**: o documento novo já abre com ele (a nota simples e a Teia não). Desmarcar deixa de ter padrão.
+- Com o cofre ligado, a galeria e os padrões ficam cifrados no banco, e as imagens são mídias cifradas como as outras. A cópia de segurança leva a galeria.
+
 ### Novidades da 0.5.3 (Word + envios + mídia do cofre)
 - Junta a 0.5.2 (Word) com as correções dos envios cifrados: código de conferência maior (a impressão de cada
   cartão) e envios grandes lidos e gravados aos blocos, até 1 GiB.

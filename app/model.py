@@ -168,6 +168,59 @@ def header_has_content(band: dict | None) -> bool:
     return bool(band and (band.get("text") or band.get("image")))
 
 
+BAND_ALIGNS = ("leading", "center", "trailing")
+_DIGEST_RE = None
+
+
+def _digest(value) -> str | None:
+    global _DIGEST_RE
+    if _DIGEST_RE is None:
+        import re
+        _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+    return value if isinstance(value, str) and _DIGEST_RE.match(value) else None
+
+
+def clean_band(band) -> dict | None:
+    """Cabeçalho ou rodapé conferido (vem do banco, de uma cópia de segurança ou da galeria): só os campos
+    conhecidos, nos limites da janela. Sem texto, imagem nem PDF, não há faixa."""
+    if not isinstance(band, dict):
+        return None
+    text = band.get("text") if isinstance(band.get("text"), str) else ""
+    text = text.strip()[:500]
+    align = band.get("alignment") if band.get("alignment") in BAND_ALIGNS else "center"
+    try:
+        height = min(6 * CM, max(0.4 * CM, float(band.get("height") or 36)))
+    except (TypeError, ValueError):
+        height = 36.0
+    try:
+        size = min(36, max(6, int(band.get("fontSize") or 10)))
+    except (TypeError, ValueError):
+        size = 10
+    image, pdf = _digest(band.get("image")), _digest(band.get("pdf"))
+    if not text and not image and not pdf:
+        return None
+    return {"text": text, "alignment": align, "height": height, "fontSize": size, "image": image, "pdf": pdf}
+
+
+def same_band(a, b) -> bool:
+    """Duas faixas iguais (para saber se a da nota é a padrão)."""
+    a, b = clean_band(a), clean_band(b)
+    if a is None or b is None:
+        return a is b
+    return all(abs(a[k] - b[k]) < 0.01 if k == "height" else a[k] == b[k] for k in a)
+
+
+def apply_default_bands(doc: dict, defaults: dict | None) -> dict:
+    """Documento novo (não a nota simples nem a Teia) já com o cabeçalho e o rodapé padrão."""
+    if not defaults or doc.get("kind") != "note" or doc["canvas"].get("simpleNote"):
+        return doc
+    for key in ("header", "footer"):
+        band = clean_band(defaults.get(key))
+        if band:
+            doc["canvas"][key] = copy.deepcopy(band)
+    return doc
+
+
 def header_band_rect_y(doc: dict) -> tuple[tuple[float, float], tuple[float, float]]:
     """Faixas (y0, y1) do cabeçalho e do rodapé numa página."""
     w, h = page_size(doc)
@@ -266,8 +319,9 @@ def asset_hashes(doc: dict) -> set[str]:
         hashes.update(re.findall(r"gotit-asset:([0-9a-f]{64})", html))
     canvas = doc.get("canvas", {})
     for band in (canvas.get("header"), canvas.get("footer")):
-        if band and band.get("image"):
-            hashes.add(band["image"])
+        for key in ("image", "pdf"):          # o PDF do cabeçalho também conta (antes podia ser varrido)
+            if band and band.get(key):
+                hashes.add(band[key])
     return hashes
 
 

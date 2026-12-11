@@ -2960,14 +2960,37 @@ class Editor(QWidget):
             digest = self._import_original(p)
             return ("pdf", digest) if self.assets.pdf_page_count(digest) else None
         digest = self._import_image(p)
+        if digest:
+            self.store.add_band_image(digest, p.stem)      # fica guardada para os próximos documentos
         return ("image", digest) if digest else None
 
+    def _pick_gallery_image(self) -> str | None:
+        path, _ = QFileDialog.getOpenFileName(self, "Guardar imagem para cabeçalho e rodapé", self._last_dir(),
+                                              "Imagens (*.png *.jpg *.jpeg *.heic *.webp *.bmp)")
+        if not path:
+            return None
+        p = Path(path)
+        digest = self._import_image(p)
+        if digest:
+            self.store.add_band_image(digest, p.stem)
+        return digest
+
     def header_footer(self, tab: int = 0) -> None:
-        dlg = dialogs.HeaderFooterDialog(self.doc["canvas"], self._pick_band_image, tab, self)
+        gallery = BandGallery(self.store, self.assets, self._pick_gallery_image)
+        defaults = self.store.bands()
+        dlg = dialogs.HeaderFooterDialog(self.doc["canvas"], self._pick_band_image, tab, self, gallery=gallery,
+                                         defaults=defaults)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             with self.scene.change("Cabeçalho e rodapé"):
                 self.doc["canvas"] = dlg.result_canvas(self.doc["canvas"])
                 self.scene.apply_page_format()
+            new = dlg.result_defaults()
+            if new is not None:
+                data = self.store.bands()
+                data["header"], data["footer"] = new["header"], new["footer"]
+                self.store.save_bands(data)
+                self.toast("Todo documento novo já abre com " + _defaults_text(new) + "." if new["header"] or new["footer"]
+                           else "Documentos novos voltam a abrir sem cabeçalho e rodapé.", 3500)
             self.scene.update()
             self.scene.update()
 
@@ -3467,3 +3490,40 @@ class Editor(QWidget):
         if need > h:
             item.resize_to(w, min(need, 600))
         self.content_changed()
+
+
+def _defaults_text(d: dict) -> str:
+    if d.get("header") and d.get("footer"):
+        return "este cabeçalho e este rodapé"
+    return "este cabeçalho" if d.get("header") else "este rodapé"
+
+
+class BandGallery:
+    """A galeria de cabeçalhos e rodapés vista pela janela (guardada no banco, cifrada com o cofre)."""
+
+    def __init__(self, store, assets, pick_file):
+        self.store, self.assets, self.pick_file = store, assets, pick_file
+
+    def items(self) -> list[dict]:
+        return self.store.bands()["gallery"]
+
+    def name_of(self, digest: str | None) -> str | None:
+        return next((g["name"] for g in self.items() if g["digest"] == digest), None)
+
+    def thumb(self, digest: str | None):
+        return self.assets.image(digest, 360) if digest else None
+
+    def add_file(self) -> str | None:
+        return self.pick_file()
+
+    def rename(self, item_id: str, name: str) -> None:
+        data = self.store.bands()
+        for g in data["gallery"]:
+            if g["id"] == item_id:
+                g["name"] = name[:80]
+        self.store.save_bands(data)
+
+    def remove(self, item_id: str) -> None:
+        data = self.store.bands()
+        data["gallery"] = [g for g in data["gallery"] if g["id"] != item_id]
+        self.store.save_bands(data)
