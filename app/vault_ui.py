@@ -312,9 +312,15 @@ class RecoveryKeyDialog(QDialog):
 
 def enable_vault(window, password: str) -> bool:
     """Cria o cofre com `password`, mostra a chave de recuperação e passa a biblioteca para o cofre."""
-    store = window.store
-    v, code = _busy(vault.Vault.create, store.data_dir, password)
+    v, code = _busy(vault.Vault.create, window.store.data_dir, password)
     RecoveryKeyDialog(window, code).exec()
+    return attach_vault(window, v)
+
+
+def attach_vault(window, v: vault.Vault) -> bool:
+    """Passa a biblioteca para o cofre `v` (já destrancado e com o arquivo de chaves na pasta de dados): o cofre
+    novo (enable_vault) ou, desde a 0.6.0, o cofre que veio da nuvem de outro computador (nuvem_ui)."""
+    store = window.store
     window.prepare_for_vault()
     prog = QProgressDialog("Passando as notas e as mídias para o cofre…", "", 0, 0, window)
     prog.setWindowTitle("Cofre do Got It!")
