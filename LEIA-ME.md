@@ -11,6 +11,21 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.6.2 (segurança)
+Correções da auditoria de 11/12/2026, sobre a 0.6.1:
+- **Nuvem com cofre:** o aviso de que um documento ou pasta foi apagado também vai cifrado e selado. Antes, quem
+  tivesse acesso à sua conta da nuvem podia escrever esse aviso à mão e mandar todos os documentos para a Lixeira
+  em todos os computadores.
+- **Nuvem com cofre:** depois que a pasta da nuvem foi cifrada, o Got It! não aceita mais que ela “volte” a ser sem
+  cifra só porque o gotit-nuvem.json mudou. Antes, mudar esse arquivo fazia o computador aceitar documentos
+  escritos às claras por outra pessoa. Agora a sincronização para e avisa.
+- Mídias cifradas que chegam pela nuvem ou de uma cópia de segurança entram no cofre sem passar decifradas pelo disco.
+- Ao usar o cofre de outro computador pela nuvem, o arquivo de chaves gravado é o mesmo que foi conferido com a senha
+  e precisa ser o cofre que a pasta da nuvem indica.
+- O caminho do arquivo do Word neste computador (que tem o seu nome de usuário) não vai mais para a nuvem; a ligação
+  com o Word continua valendo depois de receber uma edição de outro computador.
+
+
 ### Novidades da 0.6.1 (tudo junto)
 A 0.6.1 junta numa versão só o trabalho recente: os nomes novos (documentos e notas), a nuvem, a galeria de
 cabeçalhos e rodapés e o ícone no tamanho normal, sobre a 0.5.3 (Word, envios cifrados e correções da auditoria).

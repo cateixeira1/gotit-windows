@@ -168,6 +168,23 @@ def _restored_document(r, rejected: list) -> dict | None:
     return doc
 
 
+class _SealedStream:
+    """Um vault.SealedFile lido como arquivo (read/seek/size), para cifrar de novo sem cópia às claras no disco
+    (0.6.2, auditoria N-3: mídias da nuvem e de cópias cifradas)."""
+
+    def __init__(self, f):
+        self.f, self.size, self.pos = f, f.size, 0
+
+    def read(self, n: int = -1) -> bytes:
+        n = self.size - self.pos if n is None or n < 0 else n
+        data = self.f.read_at(self.pos, n)
+        self.pos += len(data)
+        return data
+
+    def seek(self, pos: int) -> None:
+        self.pos = pos
+
+
 class PlainFile:
     """Mídia sem cofre, com a mesma interface de vault.SealedFile (leitura aos pedaços)."""
 
@@ -1171,10 +1188,19 @@ class Store:
             h = hashlib.sha256()
             try:
                 if found.suffix == vault_mod.EXT:
+                    # 0.6.2 (N-3): a mídia cifrada é conferida e cifrada de novo aos blocos, na memória; antes ela
+                    # era decifrada inteira em dados\tmp (e ficava lá se o app fechasse no meio).
                     with src_vault.open_file(found) as fin:
-                        fin.copy_to(tmp)
-                else:
-                    shutil.copyfile(found, tmp)
+                        stream = _SealedStream(fin)
+                        for chunk in iter(lambda: stream.read(1 << 20), b""):
+                            h.update(chunk)
+                        if h.hexdigest() != digest:
+                            raise ValueError("conteúdo diferente do nome")
+                        stream.seek(0)
+                        self._write_asset(digest, stream, ext)
+                    total += size
+                    continue
+                shutil.copyfile(found, tmp)
                 with open(tmp, "rb") as f:
                     for chunk in iter(lambda: f.read(1 << 20), b""):
                         h.update(chunk)

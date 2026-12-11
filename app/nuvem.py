@@ -172,6 +172,21 @@ class OtherVault(SyncError):
                          "pasta na nuvem ou use o Got It! com o mesmo cofre nos dois computadores.")
 
 
+class Downgraded(SyncError):
+    """0.6.2 (auditoria N-2): a pasta já estava cifrada com o cofre deste computador e o gotit-nuvem.json passou a
+    dizer que não está (ou que está sendo cifrada de novo). Nenhum computador do Got It! faz isso: alguém mexeu na
+    pasta para que itens às claras fossem aceitos. Nada é lido nem gravado."""
+
+    def __init__(self):
+        super().__init__("A pasta da nuvem foi alterada: ela estava cifrada com o seu cofre e agora diz que não está. "
+                         "Por segurança, o Got It! parou de sincronizar com ela. Confira quem tem acesso à sua conta "
+                         "da nuvem e escolha uma pasta nova em Ajustes › Nuvem.")
+
+
+SEALED_KEY = "sync_sealed"          # meta: {"root": pasta da nuvem, "vault": cofre} depois de uma rodada cifrada
+TOMBSTONE = {"gone": True}          # conteúdo selado do aviso de "apagada" (0.6.2, N-1)
+
+
 @dataclass
 class Result:
     sent: int = 0
@@ -259,6 +274,8 @@ class Sync:
             return "novo"
         local = self.store.vault.vault_id if self.store.sealed else None
         cloud = m.get("vault")
+        if local is not None and (cloud is None or (cloud == local and m.get("converting"))) and self._was_sealed(local):
+            raise Downgraded()
         if cloud is None:
             return "cifrar" if local else "ok"
         if local is None:
@@ -266,6 +283,23 @@ class Sync:
         if local != cloud:
             return "outro_cofre"
         return "cifrar" if m.get("converting") else "ok"
+
+    def _root_key(self) -> str:
+        return str(self.root.resolve())
+
+    def _was_sealed(self, vault_id: str) -> bool:
+        """Esta pasta da nuvem já terminou uma rodada cifrada com este cofre, aqui?"""
+        row = self.store.db.execute("SELECT value FROM meta WHERE key=?", (SEALED_KEY,)).fetchone()
+        try:
+            data = json.loads(row["value"]) if row and row["value"] else None
+        except (TypeError, ValueError):
+            return False
+        return isinstance(data, dict) and data.get("root") == self._root_key() and data.get("vault") == vault_id
+
+    def _mark_sealed(self) -> None:
+        value = json.dumps({"root": self._root_key(), "vault": self.store.vault.vault_id})
+        with self.store._tx():
+            self.store.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (SEALED_KEY, value))
 
     def cloud_keyfile(self) -> Path:
         return self.root / vault_mod.KEYFILE_NAME
@@ -314,6 +348,7 @@ class Sync:
         self._media(res)
         if st.sealed:
             self._push_keyfile()
+            self._mark_sealed()                       # daqui em diante, esta pasta não volta a aceitar nada às claras
         res.rejected = list(st.restore_rejected)
         self.full_done = True
         return res
@@ -326,6 +361,7 @@ class Sync:
             with self.store._tx():
                 db.execute("DELETE FROM sync_items")
                 db.execute("DELETE FROM sync_gone")
+                db.execute("DELETE FROM meta WHERE key=?", (SEALED_KEY,))
                 db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_root', ?)", (key,))
             self.full_done = False
             self.missing.clear()
@@ -386,6 +422,9 @@ class Sync:
         item = {"format": ITEM_FORMAT, "version": VERSION, "kind": kind, "id": item_id, "stamp": stamp}
         if data is None:
             item["gone"] = True
+            if self.store.sealed:                     # 0.6.2 (N-1): o aviso de "apagada" também vai selado
+                blob = self.store.vault.seal_value(json.dumps(TOMBSTONE), self._aad(kind, item_id, stamp))
+                item["sealed"] = base64.b64encode(blob).decode("ascii")
         elif self.store.sealed:
             blob = self.store.vault.seal_value(json.dumps(data, ensure_ascii=False), self._aad(kind, item_id, stamp))
             item["sealed"] = base64.b64encode(blob).decode("ascii")
@@ -406,7 +445,12 @@ class Sync:
         stamp = item.get("stamp")
         if not (isinstance(stamp, str) and 0 < len(stamp) <= 40):
             raise ValueError("carimbo")
-        if item.get("gone") is True:
+        gone = item.get("gone") is True
+        if gone and "sealed" not in item:
+            if not allow_plain:
+                # 0.6.2 (N-1): numa nuvem cifrada, um aviso de "apagada" sem selo pode ter sido escrito por qualquer
+                # pessoa com acesso à conta (os nomes dos arquivos mostram os ids): não manda nada para a Lixeira.
+                raise ValueError("aviso de apagada sem selo numa nuvem cifrada")
             return stamp, None
         if "sealed" in item:
             if not self.store.sealed or not isinstance(item["sealed"], str):
@@ -420,6 +464,10 @@ class Sync:
             if not allow_plain:
                 raise ValueError("às claras numa nuvem cifrada")
             data = item.get("data")
+        if data == TOMBSTONE or gone:
+            if not (gone and data == TOMBSTONE):
+                raise ValueError("aviso de apagada que não confere")
+            return stamp, None
         if not isinstance(data, dict):
             raise ValueError("dados")
         return stamp, data
@@ -430,6 +478,7 @@ class Sync:
         r = st.db.execute("SELECT id, kind, created, updated, revision, folder_id, trashed_at, json FROM documents "
                           "WHERE id=?", (item_id,)).fetchone()
         doc = st._doc_json(r)
+        doc.pop("source", None)      # 0.6.2 (N-5): o caminho do .docx neste computador não vai para a nuvem
         return {"kind": r["kind"], "title": doc.get("title") or "", "created": r["created"], "updated": r["updated"],
                 "revision": r["revision"], "folder_id": r["folder_id"], "trashed_at": r["trashed_at"], "doc": doc}
 
@@ -455,6 +504,11 @@ class Sync:
             return False
         import safehtml
         doc = safehtml.clean_document(doc)
+        old = st.db.execute("SELECT id, json FROM documents WHERE id=?", (item_id,)).fetchone()
+        if old is not None:              # a ligação com o .docx é deste computador: continua valendo (0.6.2)
+            src = st._doc_json(old).get("source")
+            if src:
+                doc["source"] = src
         folder_id = data.get("folder_id")
         if not (store_mod._valid_id(folder_id) and st.folder(folder_id)):
             folder_id = None
@@ -647,7 +701,10 @@ class Sync:
         if info is None:
             return False
         mine = self._note_data(item_id)
-        return json.dumps(mine.get("doc"), sort_keys=True) != json.dumps(data.get("doc"), sort_keys=True)
+        theirs = data.get("doc")
+        if isinstance(theirs, dict) and "source" in theirs:     # nuvem gravada pela 0.6.0/0.6.1
+            theirs = {k: v for k, v in theirs.items() if k != "source"}
+        return json.dumps(mine.get("doc"), sort_keys=True) != json.dumps(theirs, sort_keys=True)
 
     # ------------------------------------------------------------------ cofre na nuvem
     def _seal_cloud(self, res: Result) -> None:
@@ -669,6 +726,9 @@ class Sync:
                     continue
                 if isinstance(item, dict) and "data" in item:
                     path.unlink(missing_ok=True)       # às claras e sem a nota aqui (recusada): não fica na nuvem
+                elif isinstance(item, dict) and item.get("gone") is True and "sealed" not in item \
+                        and isinstance(item.get("stamp"), str) and 0 < len(item["stamp"]) <= 40:
+                    self._write_item(kind, item_id, item["stamp"], None)    # aviso de apagada: selado (0.6.2)
         self.full_done = False                         # _media manda as mídias cifradas logo em seguida
         media = self.root / MEDIA
         for p in media.glob("*/*"):

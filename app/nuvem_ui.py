@@ -5,7 +5,6 @@ adoção do cofre que já está na nuvem e a sincronização automática (nuvem.
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -328,15 +327,22 @@ def adopt_vault(window, keyfile: Path, parent) -> bool:
         if not nuvem.store_mod._plain_file(keyfile):
             raise vault.VaultDamaged()
         v = vault.Vault.load(keyfile)
+        cloud_id = (nuvem.Sync(window.store, keyfile.parent).manifest() or {}).get("vault")
+        if v.vault_id != cloud_id:             # 0.6.2 (N-4): o arquivo de chaves tem de ser o do cofre da pasta
+            raise vault.VaultDamaged()
+    except nuvem.SyncError as exc:
+        QMessageBox.warning(parent, "Nuvem", str(exc))
+        return False
     except vault.VaultError as exc:
         QMessageBox.warning(parent, "Nuvem", str(exc))
         return False
     dlg = vault_ui.UnlockDialog(v, parent, "Cofre da nuvem", "Digite a senha do cofre do outro computador")
     if dlg.exec() != QDialog.DialogCode.Accepted:
         return False
-    local = vault.Vault.keyfile_in(window.store.data_dir)
-    shutil.copyfile(keyfile, local)
-    v.keyfile = local
+    # 0.6.2 (N-4): grava o arquivo de chaves que foi conferido e destrancado (o que está na memória), não uma
+    # segunda leitura da pasta da nuvem, que pode ter mudado enquanto a senha era digitada.
+    v.keyfile = vault.Vault.keyfile_in(window.store.data_dir)
+    v._save()
     vault_ui.attach_vault(window, v)
     return True
 

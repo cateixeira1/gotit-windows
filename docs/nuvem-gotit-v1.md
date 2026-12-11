@@ -28,7 +28,7 @@ Arquivo de item:
 {"format": "gotit-nuvem-item", "version": 1, "kind": "note" | "folder", "id": <id>, "stamp": <ISO-8601 UTC>,
  "data": {...}            sem cofre
  "sealed": <Base64>       com cofre: vault.seal_value(json(data), aad = "gotit-nuvem/<kind>/<id>/<stamp>")
- "gone": true             apagada (sem data)
+ "gone": true             apagada (sem data; com cofre, também "sealed" = seal_value('{"gone": true}', mesmo aad), 0.6.2)
 }
 ```
 
@@ -67,7 +67,10 @@ cópia (0.2.0, G03/G11): arquivo comum (sem atalhos nem pontos de montagem), tam
 cita. Mídias que chegam passam depois pelo leitor isolado, como qualquer mídia recebida. Itens recusados aparecem
 nos Ajustes.
 
-Numa pasta cifrada, item sem `sealed` é recusado (exceto durante a conversão, abaixo). O que o cofre não impede:
+Numa pasta cifrada, item sem `sealed` é recusado (exceto durante a conversão, abaixo), inclusive o aviso de
+"apagada" (0.6.2). Depois da primeira rodada cifrada, cada computador guarda (meta `sync_sealed`: pasta + cofre) que
+aquela pasta é cifrada: se o `gotit-nuvem.json` passar a dizer `vault: null` ou `converting`, a sincronização para
+com um aviso em vez de aceitar itens às claras (0.6.2). O que o cofre não impede:
 alguém com acesso à conta pode apagar arquivos, ou repor uma versão antiga e inteira de um item (com o carimbo
 antigo); como o carimbo antigo perde para o combinado, ela só entra se o item não mudou desde então.
 
