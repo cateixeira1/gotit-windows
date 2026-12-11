@@ -117,6 +117,31 @@ def new_document(title: str = "Documento sem título", kind: str = "note", simpl
     }
 
 
+class Words:
+    """Palavras da tela para o item aberto: "documento" (folha A4) ou "nota" (a antiga nota simples)."""
+
+    def __init__(self, simple: bool):
+        self.simple = simple
+        self.noun = "nota" if simple else "documento"
+        self.Noun = "Nota" if simple else "Documento"
+        self.the = "a nota" if simple else "o documento"
+        self.The = "A nota" if simple else "O documento"
+        self.this = "esta nota" if simple else "este documento"
+        self.This = "Esta nota" if simple else "Este documento"
+        self.in_ = "na nota" if simple else "no documento"
+        self.In = "Na nota" if simple else "No documento"
+        self.of = "da nota" if simple else "do documento"
+        self.in_a = "numa nota" if simple else "num documento"
+
+    def g(self, masc: str, fem: str) -> str:
+        """Concordância: a forma feminina quando o item é uma nota."""
+        return fem if self.simple else masc
+
+
+def words(doc: dict | None) -> Words:
+    return Words(bool(((doc or {}).get("canvas") or {}).get("simpleNote")))
+
+
 def normalize(doc: dict) -> dict:
     """Completa campos que faltam (notas de versões anteriores abrem iguais)."""
     doc = copy.deepcopy(doc)

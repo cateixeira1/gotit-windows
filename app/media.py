@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPush
 
 import core
 import icons
+import model
 import theme
 
 try:
@@ -224,7 +225,7 @@ class RecorderDialog(QDialog):
         self.rec.setProperty("primary", True)
         self.pause = QPushButton("Pausar")
         self.pause.setEnabled(False)
-        self.done = QPushButton("Inserir no documento")
+        self.done = QPushButton(f"Inserir {model.words(getattr(parent, 'doc', None)).in_}")
         self.done.setEnabled(False)
         cancel = QPushButton("Cancelar")
         row.addWidget(self.rec)

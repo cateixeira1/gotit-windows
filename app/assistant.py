@@ -280,6 +280,8 @@ class Runner(QObject):
         super().__init__()
         self.window, self.prompt, self.max_tokens = window, prompt, max_tokens
         self.cancel = threading.Event()
+        editor = getattr(window, "editor", None)
+        self.reading = f"Lendo {model.words(getattr(editor, 'doc', None)).the}…"
 
     def start(self) -> None:
         threading.Thread(target=self._run, daemon=True).start()
@@ -289,7 +291,7 @@ class Runner(QObject):
         for attempt in (1, 2):
             try:
                 engine = get_engine(self.window, self.status.emit)
-                self.status.emit("Lendo o documento…")
+                self.status.emit(self.reading)
                 conv = conversation(engine, SYSTEM, temperature=0.3, max_tokens=self.max_tokens)
                 try:
                     for msg in conv.send_message_async(self.prompt):
@@ -520,9 +522,15 @@ class AssistantPanel(QFrame):
         return False
 
     # ------------------------------------------------------------------ estado
+    def _w(self) -> model.Words:
+        """Documento ou nota: o que está aberto (os textos dos botões e respostas concordam com ele)."""
+        return model.words(self.window.editor.doc)
+
     def refresh_state(self) -> None:
         ready = models.is_ready(self.window.store.data_dir, models.ASSISTANT)
         doc = self.window.editor.doc
+        self.b_sum.setText(f"Resumir {self._w().this}")
+        self.b_org.setText(f"Organizar {self._w().this}")
         for b in (self.b_sum, self.b_q, self.b_org):
             b.setVisible(ready and doc is not None)
         self.input.setEnabled(ready)
@@ -572,12 +580,12 @@ class AssistantPanel(QFrame):
             return
         text, cut = note_text(doc)
         if word_count(text) < SummaryPlan.minimum_words:
-            self._add(Bubble("Este documento é curto demais para resumir (menos de 40 palavras).", False))
+            self._add(Bubble(f"{self._w().This} é {self._w().g('curto', 'curta')} demais para resumir (menos de 40 palavras).", False))
             return
         prompt, plan = summary_prompt(doc["title"], text, cut)
-        self._add(Bubble("Resumir este documento", True))
+        self._add(Bubble(f"Resumir {self._w().this}", True))
         self._run(prompt, plan.max_tokens, title="Resumo", post=lambda a: trimmed_summary(a, plan),
-                  note=("O documento foi cortado por ser longo: o resumo usa só o começo." if cut else ""))
+                  note=(f"{self._w().The} foi {self._w().g('cortado por ser longo', 'cortada por ser longa')}: o resumo usa só o começo." if cut else ""))
 
     def study(self) -> None:
         doc = self._note()
@@ -585,7 +593,7 @@ class AssistantPanel(QFrame):
             return
         text, cut = note_text(doc)
         if not text.strip():
-            self._add(Bubble("O documento ainda não tem texto.", False))
+            self._add(Bubble(f"{self._w().The} ainda não tem texto.", False))
             return
         self._add(Bubble("Perguntas para revisar", True))
         self._run(questions_prompt(doc["title"], text, cut), 120 + 70 * question_count(text), title="Perguntas para revisar",
@@ -597,11 +605,11 @@ class AssistantPanel(QFrame):
             return
         text, _ = note_text(doc)
         if not text.strip():
-            self._add(Bubble("O documento ainda não tem texto.", False))
+            self._add(Bubble(f"{self._w().The} ainda não tem texto.", False))
             return
         folders = {f.id: f.name for f in self.window.store.folders("*")}
         info = self.window.store.info(doc["id"])
-        self._add(Bubble("Organizar este documento", True))
+        self._add(Bubble(f"Organizar {self._w().this}", True))
 
         def show(answer: str):
             prop = parse_proposal(answer, doc["title"], folders, info.folder_id if info else None, text)
@@ -698,7 +706,7 @@ class AssistantPanel(QFrame):
             row = QHBoxLayout()
             copy = QPushButton(icons.icon("copy"), "Copiar")
             copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(plain_text(final)))
-            insert = QPushButton(icons.icon("plus"), "Inserir no documento")
+            insert = QPushButton(icons.icon("plus"), f"Inserir {self._w().in_}")
             insert.setEnabled(self.window.editor.doc is not None)
             insert.clicked.connect(lambda: self._insert(final, title, cited))
             t = QLabel(f"{secs:.0f} s")
@@ -752,7 +760,7 @@ class AssistantPanel(QFrame):
             checks.append(("task", c))
             v.addWidget(c)
         if not checks:
-            v.addWidget(QLabel("Nada a propor para este documento."))
+            v.addWidget(QLabel(f"Nada a propor para {self._w().this}."))
             self._add(box)
             return
         apply = QPushButton("Aplicar")

@@ -835,7 +835,7 @@ class Editor(QWidget):
         if self.scene is None or not self.dirty:
             return
         doc = self.scene.serialize()
-        doc["title"] = doc.get("title") or "Documento sem título"
+        doc["title"] = doc.get("title") or f"{model.words(doc).Noun} sem título"
         saved = self.store.save(doc)
         doc["revision"] = saved["revision"]
         doc["updatedAt"] = saved["updatedAt"]
@@ -1014,7 +1014,7 @@ class Editor(QWidget):
     def _canvas_flag(self, key: str, value) -> None:
         if self.scene is None or self.doc["canvas"].get(key) == value:
             return
-        with self.scene.change("Ajustes do documento"):
+        with self.scene.change(f"Ajustes {model.words(self.doc).of}"):
             self.doc["canvas"][key] = value
 
     def set_recognize(self, on: bool) -> None:
@@ -1423,7 +1423,7 @@ class Editor(QWidget):
         (0.3.0). Se o leitor cair, o arquivo fica bloqueado e não entra na nota.
         """
         if assets_mod.too_big(path, "image"):
-            self.toast(f"{path.name}: arquivo grande demais para entrar num documento.", 4500)
+            self.toast(f"{path.name}: arquivo grande demais para entrar {model.words(self.doc).in_a}.", 4500)
             return None
         digest = self._import_original(path)
         state = self.assets.cleaner.state(digest)
@@ -1484,7 +1484,7 @@ class Editor(QWidget):
                     "video" if ext in assets_mod.VIDEO_EXT else "audio" if ext in assets_mod.AUDIO_EXT else
                     "text" if ext in (".txt", ".md", ".csv") else None)
             if kind and assets_mod.too_big(path, kind):
-                self.toast(f"{path.name}: arquivo grande demais para entrar num documento.", 4500)
+                self.toast(f"{path.name}: arquivo grande demais para entrar {model.words(self.doc).in_a}.", 4500)
                 continue
             if ext in assets_mod.IMAGE_EXT:
                 self.insert_image(path, at=pos)
@@ -1525,7 +1525,7 @@ class Editor(QWidget):
         if image is None or image.isNull():
             return
         if image.width() * image.height() > assets_mod.MAX_IMAGE_PIXELS:
-            self.toast("Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar num documento.", 4500)
+            self.toast(f"Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar {model.words(self.doc).in_a}.", 4500)
             return
         from PySide6.QtCore import QBuffer, QByteArray, QIODevice
         ba = QByteArray()
@@ -1551,7 +1551,7 @@ class Editor(QWidget):
                 if not data:
                     continue
                 if len(data) > assets_mod.MAX_FILE_BYTES["image"]:
-                    self.toast("Esta imagem é grande demais para entrar num documento.", 4500)
+                    self.toast(f"Esta imagem é grande demais para entrar {model.words(self.doc).in_a}.", 4500)
                     return
                 digest = self.store.import_bytes(data, ext)
                 state = self.assets.cleaner.state(digest)
@@ -1964,7 +1964,7 @@ class Editor(QWidget):
             m.addAction(icons.icon("calendar"), "Escolher a data…").triggered.connect(lambda: self.pick_calendar_date(item))
         if isinstance(item, items_mod.PdfItem):
             m.addAction(icons.icon("eye"), "Abrir o PDF").triggered.connect(lambda: self.open_pdf(item))
-            m.addAction(icons.icon("pdf-annotate"), "Anotar este PDF no documento").triggered.connect(
+            m.addAction(icons.icon("pdf-annotate"), f"Anotar este PDF {model.words(self.doc).in_}").triggered.connect(
                 lambda: self.annotate_pdf(item.data_state["asset"], item.data_state.get("caption") or "PDF"))
             m.addAction(icons.icon("download"), "Salvar o PDF como…").triggered.connect(lambda: self.save_asset_as(item, "Salvar PDF", "PDF (*.pdf)"))
         if isinstance(item, items_mod.VideoItem):
@@ -1997,7 +1997,7 @@ class Editor(QWidget):
             import wrap
             kind = item.data_state.get("kind")
             wraps = item.data_state.get("wrap", kind != "text") and kind not in wrap.NO_WRAP_KINDS
-            a = m.addAction("O texto do documento contorna" if not wraps else "O texto do documento contorna ✓")
+            a = m.addAction(f"O texto {model.words(self.doc).of} contorna" + ("" if not wraps else " ✓"))
             a.setToolTip("Desligado: o objeto fica por cima do texto")
             a.triggered.connect(lambda: self.set_block_field(blocks, "Contorno do texto", wrap=not wraps))
         if item.rotatable:
@@ -2935,7 +2935,7 @@ class Editor(QWidget):
         if self.scene is None or self.scene.page_count() <= 1:
             return
         if QMessageBox.question(self, "Apagar página", f"Apagar a página {index + 1} com os objetos e desenhos dela? "
-                                "O texto do documento continua (ele passa de uma página para a outra).") != QMessageBox.StandardButton.Yes:
+                                f"O texto {model.words(self.doc).of} continua (ele passa de uma página para a outra).") != QMessageBox.StandardButton.Yes:
             return
         with self.scene.change("Apagar página"):
             self.scene.delete_page(index)
@@ -2974,7 +2974,8 @@ class Editor(QWidget):
     def paper(self, page: int | None = None) -> None:
         idx = self.view.current_page() if page is None else page
         current = (self.doc["pages"][idx].get("paper") if idx < len(self.doc["pages"]) else None) or self.doc["canvas"].get("paper")
-        dlg = dialogs.PaperDialog(current, self, self.doc["canvas"].get("gridTyping", True))
+        dlg = dialogs.PaperDialog(current, self, self.doc["canvas"].get("gridTyping", True),
+                                   model.words(self.doc).simple)
         if page is not None:
             dlg.scope.setCurrentIndex(1)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -3023,12 +3024,12 @@ class Editor(QWidget):
             m.addAction(icons.icon("word"), "Exportar como Word (.docx)…").triggered.connect(self.export_docx)
         m.addAction(icons.icon("print"), "Imprimir… (Ctrl+P)").triggered.connect(self.print_note)
         m.addSeparator()
-        m.addAction(icons.icon("link"), "Citado em…").triggered.connect(self.cited_by)
+        m.addAction(icons.icon("link"), model.words(self.doc).g("Citado em…", "Citada em…")).triggered.connect(self.cited_by)
         if not web:
-            m.addAction(icons.icon("teia"), "Criar Teia com este documento").triggered.connect(lambda: self.teiaRequested.emit([self.doc["id"]]))
+            m.addAction(icons.icon("teia"), f"Criar Teia com {model.words(self.doc).this}").triggered.connect(lambda: self.teiaRequested.emit([self.doc["id"]]))
         move = m.addMenu(icons.icon("folder"), "Mover para")
         self.window.fill_move_menu(move, [self.doc["id"]])
-        m.addAction(icons.icon("copy"), "Duplicar o documento").triggered.connect(self.duplicate_note)
+        m.addAction(icons.icon("copy"), f"Duplicar {model.words(self.doc).the}").triggered.connect(self.duplicate_note)
         m.addSeparator()
         m.addAction(icons.icon("page-size"), "Tamanho da página e margens…").triggered.connect(self.page_setup)
         m.addSeparator()
@@ -3065,9 +3066,9 @@ class Editor(QWidget):
         self.save_now()
         notes = self.store.cited_by(self.doc["id"])
         if not notes:
-            QMessageBox.information(self, "Citado em", "Nenhum documento ou Teia aponta para este documento.")
+            QMessageBox.information(self, model.words(self.doc).g("Citado em", "Citada em"), f"Nenhum documento, nota ou Teia aponta para {model.words(self.doc).this}.")
             return
-        dlg = dialogs.NotePicker(notes, "Citado em", previews=self.window.thumbs.small, parent=self, ok_text="Abrir")
+        dlg = dialogs.NotePicker(notes, model.words(self.doc).g("Citado em", "Citada em"), previews=self.window.thumbs.small, parent=self, ok_text="Abrir")
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.chosen():
             self.open_note(dlg.chosen()[0])
 
@@ -3123,7 +3124,7 @@ class Editor(QWidget):
     def export_pdf(self) -> None:
         if self.scene is None:
             return
-        name = re.sub(r'[\\/:*?"<>|]', "-", self.doc.get("title") or "Documento") + ".pdf"
+        name = re.sub(r'[\\/:*?"<>|]', "-", self.doc.get("title") or model.words(self.doc).Noun) + ".pdf"
         dest, _ = QFileDialog.getSaveFileName(self, "Exportar como PDF", str(Path(self._last_dir()) / name), "PDF (*.pdf)")
         if not dest:
             return
@@ -3145,8 +3146,9 @@ class Editor(QWidget):
             if exchange_ui.partner(self.window) is None:
                 box = QMessageBox(self)
                 box.setWindowTitle("Exportar para o Prumo PDF")
-                box.setText("O cofre do Got It! ainda não está conectado ao do Prumo PDF. Conectados, o documento vai "
-                            "cifrada; sem a conexão, o PDF fica em Documentos como um arquivo comum, sem proteção.")
+                w = model.words(self.doc)
+                box.setText(f"O cofre do Got It! ainda não está conectado ao do Prumo PDF. Conectados, {w.the} vai "
+                            f"{w.g('cifrado', 'cifrada')}; sem a conexão, o PDF fica em Documentos como um arquivo comum, sem proteção.")
                 box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
                 plain = box.addButton("Exportar sem cifra", QMessageBox.ButtonRole.DestructiveRole)
                 link = box.addButton("Conectar ao Prumo PDF…", QMessageBox.ButtonRole.AcceptRole)
@@ -3159,13 +3161,13 @@ class Editor(QWidget):
                     return
             if exchange_ui.partner(self.window) is not None:
                 self.save_now()
-                title = self.doc.get("title") or "Documento"
+                title = self.doc.get("title") or model.words(self.doc).Noun
                 try:
                     exchange_ui.send_pdf(self.window, self.export_pdf_bytes(), f"{title}.pdf")
                 except Exception as exc:  # noqa: BLE001 - mostra o erro em vez de fechar o app
-                    QMessageBox.warning(self, "Prumo PDF", f"Não foi possível mandar o documento ao Prumo PDF: {exc}")
+                    QMessageBox.warning(self, "Prumo PDF", f"Não foi possível mandar {model.words(self.doc).the} ao Prumo PDF: {exc}")
                     return
-                self.toast("Documento mandado ao Prumo PDF, cifrado para o cofre dele.", 4500)
+                self.toast(model.words(self.doc).g("Documento mandado ao Prumo PDF, cifrado", "Nota mandada ao Prumo PDF, cifrada") + " para o cofre dele.", 4500)
                 return
         import prumo
         exe = prumo.find()
@@ -3174,7 +3176,7 @@ class Editor(QWidget):
             prumo.open_store()
             return
         self.save_now()
-        dest = prumo.pdf_path(self.doc.get("title") or "Documento")
+        dest = prumo.pdf_path(self.doc.get("title") or model.words(self.doc).Noun)
         self.export_pdf_to(str(dest))
         if prumo.open_pdf(exe, str(dest)):
             self.toast(f"Abrindo no Prumo PDF… O PDF ficou em Documentos › {dest.parent.name}, como um arquivo "
@@ -3196,7 +3198,7 @@ class Editor(QWidget):
         sc = self.scene
         writer = QPdfWriter(dest)
         writer.setResolution(300)
-        writer.setTitle(self.doc.get("title") or "Documento")
+        writer.setTitle(self.doc.get("title") or model.words(self.doc).Noun)
         writer.setCreator("Got It! para Windows")
         size = QPageSize(QSizeF(sc.page_w, sc.page_h), QPageSize.Unit.Point, "", QPageSize.SizeMatchPolicy.ExactMatch)
         writer.setPageLayout(QPageLayout(size, QPageLayout.Orientation.Portrait, QMarginsF(0, 0, 0, 0)))
@@ -3219,7 +3221,7 @@ class Editor(QWidget):
             return
         src = self.docx_source()
         base = Path(src["path"]).parent if src else Path(self._last_dir())
-        name = re.sub(r'[\\/:*?"<>|]', "-", self.doc.get("title") or "Documento") + ".docx"
+        name = re.sub(r'[\\/:*?"<>|]', "-", self.doc.get("title") or model.words(self.doc).Noun) + ".docx"
         dest, _ = QFileDialog.getSaveFileName(self, "Exportar como Word", str(base / name), "Documento do Word (*.docx)")
         if not dest:
             return
@@ -3243,7 +3245,7 @@ class Editor(QWidget):
         if not src.get("savedOnce") and confirm:
             import docx_io
             lost = [docx_io.LOSS_TEXT[k] for k in src.get("losses") or [] if k in docx_io.LOSS_TEXT]
-            text = (f"O documento vai substituir o conteúdo de “{path.name}”, em:\n{path}\n\n"
+            text = (f"{model.words(self.doc).The} vai substituir o conteúdo de “{path.name}”, em:\n{path}\n\n"
                     f"Antes, guardo uma cópia do arquivo como “{path.stem} (original).docx”, na mesma pasta.")
             if lost:
                 text += "\n\nO arquivo tinha coisas que o Got It! não traz do Word e que não vão voltar:\n• " + "\n• ".join(lost)
@@ -3262,7 +3264,7 @@ class Editor(QWidget):
             if abs(st.st_mtime - float(src.get("mtime") or 0)) > 1 or st.st_size != src.get("size"):
                 answer = QMessageBox.question(
                     self, "Salvar no arquivo do Word",
-                    f"“{path.name}” foi mudado fora do Got It! depois que o documento foi salvo nele. Substituir mesmo assim?")
+                    f"“{path.name}” foi mudado fora do Got It! depois que {model.words(self.doc).the} foi {model.words(self.doc).g('salvo', 'salva')} nele. Substituir mesmo assim?")
                 if answer != QMessageBox.StandardButton.Yes:
                     return
         if not docx_target_ok(str(path)):              # mudou desde a abertura (virou pasta ou ligação)
@@ -3408,7 +3410,7 @@ class Editor(QWidget):
             self.toast("A impressão não está disponível neste computador.")
             return
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
-        printer.setDocName(self.doc.get("title") or "Documento")
+        printer.setDocName(self.doc.get("title") or model.words(self.doc).Noun)
         sc = self.scene
         printer.setPageSize(QPageSize(QSizeF(sc.page_w, sc.page_h), QPageSize.Unit.Point))
         dlg = QPrintDialog(printer, self)

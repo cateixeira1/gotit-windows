@@ -239,7 +239,7 @@ class HeaderFooterDialog(QDialog):
         tabs.addTab(nums, "Números de página")
         tabs.setCurrentIndex(tab)
         lay.addWidget(tabs)
-        note = QLabel("O texto do documento passa a começar abaixo do cabeçalho e a terminar acima do rodapé.")
+        note = QLabel(f"O texto {model.words({'canvas': canvas}).of} passa a começar abaixo do cabeçalho e a terminar acima do rodapé.")
         note.setStyleSheet(f"color: {theme.MUTED};")
         note.setWordWrap(True)
         lay.addWidget(note)
@@ -256,7 +256,7 @@ class HeaderFooterDialog(QDialog):
 
 
 class PaperDialog(QDialog):
-    def __init__(self, paper: dict | None, parent=None, grid_typing: bool = True):
+    def __init__(self, paper: dict | None, parent=None, grid_typing: bool = True, simple: bool = False):
         super().__init__(parent)
         self.setWindowTitle("Papel")
         paper = paper or {}
@@ -279,7 +279,7 @@ class PaperDialog(QDialog):
         self.spacing.setValue(round(float(paper.get("spacing") or model.RULED_LINE) / CM, 2))
         form.addRow("Tamanho da linha ou do quadrado", self.spacing)
         self.scope = QComboBox()
-        self.scope.addItem("No documento todo", "note")
+        self.scope.addItem("Na nota toda" if simple else "No documento todo", "note")
         self.scope.addItem("Só nesta página", "page")
         self.scope.addItem("Na metade de cima desta página", "top")
         self.scope.addItem("Na metade de baixo desta página", "bottom")
@@ -288,7 +288,7 @@ class PaperDialog(QDialog):
         self.grid_typing = QCheckBox("No quadriculado, clicar num quadrado digita uma conta (um caractere por quadrado)")
         self.grid_typing.setChecked(grid_typing)
         lay.addWidget(self.grid_typing)
-        note = QLabel("No papel caderno no documento todo, cada linha do texto ocupa uma faixa da pauta.")
+        note = QLabel(("No papel caderno na nota toda" if simple else "No papel caderno no documento todo") + ", cada linha do texto ocupa uma faixa da pauta.")
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.MUTED};")
         lay.addWidget(note)

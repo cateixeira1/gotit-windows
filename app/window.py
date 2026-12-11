@@ -375,6 +375,9 @@ class MainWindow(QMainWindow):
         self.fit_panels()                  # abrir a nota mostra as Ferramentas de novo: confere a largura
         self.setWindowTitle(f"{doc['title']} — {core.APP_NAME}")
         self.sidebar.set_active(doc_id)
+        import assistant                   # painel do assistente aberto: os botões dizem "documento" ou "nota"
+        if assistant._panel is not None and assistant._panel.isVisible():
+            assistant._panel.refresh_state()
 
     def open_hit(self, hit, query: str) -> None:
         self.open_note(hit.doc_id, find=query, part=hit.part)

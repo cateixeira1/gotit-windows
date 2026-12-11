@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton,
                                QVBoxLayout)
 
+import model
 import models
 import theme
 
@@ -104,7 +105,7 @@ class TranscribeDialog(QDialog):
         self.lang.setCurrentIndex(max(0, self.lang.findData(saved if saved != "auto" else None)))
         self.place = QComboBox()
         self.place.addItem("Num bloco ao lado do áudio", "card")
-        self.place.addItem("No fim do texto do documento", "story")
+        self.place.addItem(f"No fim do texto {model.words(getattr(window.editor, 'doc', None)).of}", "story")
         self.place.setCurrentIndex(max(0, self.place.findData(window.settings.value("transcriptionPlace", "card"))))
         form.addRow("Idioma", self.lang)
         form.addRow("Onde colocar", self.place)
