@@ -185,7 +185,7 @@ def question_prompt(question: str, sources: list[dict]) -> str:
     numbered = "\n\n".join(f"[{i + 1}] {heading(s['title'])}\n{s['text']}" for i, s in enumerate(sources))
     return ("Responda à pergunta usando somente os trechos das notas abaixo. Depois de cada "
             "informação, indique de qual trecho ela veio, como [1] ou [2]. Se os trechos não "
-            "responderem à pergunta, diga que não encontrou isso nas notas.\n\n"
+            "responderem à pergunta, diga que não encontrou isso nos documentos.\n\n"
             f"Trechos:\n{numbered}\n\nPergunta: {question.strip()}")
 
 
@@ -289,7 +289,7 @@ class Runner(QObject):
         for attempt in (1, 2):
             try:
                 engine = get_engine(self.window, self.status.emit)
-                self.status.emit("Lendo a nota…")
+                self.status.emit("Lendo o documento…")
                 conv = conversation(engine, SYSTEM, temperature=0.3, max_tokens=self.max_tokens)
                 try:
                     for msg in conv.send_message_async(self.prompt):
@@ -460,9 +460,9 @@ class AssistantPanel(QFrame):
         self.host.setStyleSheet(f"#chat {{ background: {theme.WINDOW}; }}")
         lay.addWidget(self.scroll, 1)
         self.suggest = QHBoxLayout()
-        self.b_sum = QPushButton(icons.icon("note"), "Resumir esta nota")
+        self.b_sum = QPushButton(icons.icon("note"), "Resumir este documento")
         self.b_q = QPushButton(icons.icon("list-num"), "Perguntas para revisar")
-        self.b_org = QPushButton(icons.icon("folder"), "Organizar esta nota")
+        self.b_org = QPushButton(icons.icon("folder"), "Organizar este documento")
         for b in (self.b_sum, self.b_q, self.b_org):
             self.suggest.addWidget(b)
         lay.addLayout(self.suggest)
@@ -472,10 +472,10 @@ class AssistantPanel(QFrame):
         row = QHBoxLayout()
         self.scope_btn = QToolButton()
         self.scope_btn.setIcon(icons.icon("plus"))
-        self.scope_btn.setToolTip("Escolher as notas onde procurar")
+        self.scope_btn.setToolTip("Escolher os documentos onde procurar")
         self.scope_btn.clicked.connect(self.choose_scope)
         self.input = QLineEdit()
-        self.input.setPlaceholderText("Perguntar às notas…")
+        self.input.setPlaceholderText("Perguntar aos documentos…")
         self.send = QPushButton("Enviar")
         self.send.setProperty("primary", True)
         row.addWidget(self.scope_btn)
@@ -532,7 +532,7 @@ class AssistantPanel(QFrame):
             self.model_box.setObjectName("modelbox")
             self.model_box.setStyleSheet(f"#modelbox {{ background: white; border: 1px solid {theme.LINE}; border-radius: 12px; }}")
             v = QVBoxLayout(self.model_box)
-            msg = QLabel("O assistente roda inteiro neste computador, sem internet e sem enviar as suas notas. "
+            msg = QLabel("O assistente roda inteiro neste computador, sem internet e sem enviar os seus documentos. "
                          "Para isso, baixe uma vez o modelo Gemma 4 E2B, da Google (licença Apache 2.0).")
             msg.setWordWrap(True)
             v.addWidget(msg)
@@ -572,12 +572,12 @@ class AssistantPanel(QFrame):
             return
         text, cut = note_text(doc)
         if word_count(text) < SummaryPlan.minimum_words:
-            self._add(Bubble("Esta nota é curta demais para resumir (menos de 40 palavras).", False))
+            self._add(Bubble("Este documento é curto demais para resumir (menos de 40 palavras).", False))
             return
         prompt, plan = summary_prompt(doc["title"], text, cut)
-        self._add(Bubble("Resumir esta nota", True))
+        self._add(Bubble("Resumir este documento", True))
         self._run(prompt, plan.max_tokens, title="Resumo", post=lambda a: trimmed_summary(a, plan),
-                  note=("A nota foi cortada por ser longa: o resumo usa só o começo." if cut else ""))
+                  note=("O documento foi cortado por ser longo: o resumo usa só o começo." if cut else ""))
 
     def study(self) -> None:
         doc = self._note()
@@ -585,7 +585,7 @@ class AssistantPanel(QFrame):
             return
         text, cut = note_text(doc)
         if not text.strip():
-            self._add(Bubble("A nota ainda não tem texto.", False))
+            self._add(Bubble("O documento ainda não tem texto.", False))
             return
         self._add(Bubble("Perguntas para revisar", True))
         self._run(questions_prompt(doc["title"], text, cut), 120 + 70 * question_count(text), title="Perguntas para revisar",
@@ -597,11 +597,11 @@ class AssistantPanel(QFrame):
             return
         text, _ = note_text(doc)
         if not text.strip():
-            self._add(Bubble("A nota ainda não tem texto.", False))
+            self._add(Bubble("O documento ainda não tem texto.", False))
             return
         folders = {f.id: f.name for f in self.window.store.folders("*")}
         info = self.window.store.info(doc["id"])
-        self._add(Bubble("Organizar esta nota", True))
+        self._add(Bubble("Organizar este documento", True))
 
         def show(answer: str):
             prop = parse_proposal(answer, doc["title"], folders, info.folder_id if info else None, text)
@@ -616,7 +616,7 @@ class AssistantPanel(QFrame):
         self._add(Bubble(q, True))
         sources = self._find_sources(q)
         if not sources:
-            self._add(Bubble("Não encontrei nada sobre isso nas notas.", False))
+            self._add(Bubble("Não encontrei nada sobre isso nos documentos.", False))
             return
         self._run(question_prompt(q, sources), ANSWER_TOKENS, title="Resposta", sources=sources)
 
@@ -656,8 +656,8 @@ class AssistantPanel(QFrame):
 
     def choose_scope(self) -> None:
         import dialogs
-        dlg = dialogs.NotePicker(self.window.store.notes(), "Procurar só nestas notas", multi=True,
-                                 previews=self.window.thumbs.small, parent=self, ok_text="Usar estas")
+        dlg = dialogs.NotePicker(self.window.store.notes(), "Procurar só nestes documentos", multi=True,
+                                 previews=self.window.thumbs.small, parent=self, ok_text="Usar estes")
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.scope = dlg.chosen()
             names = [self.window.store.info(i).title for i in self.scope if self.window.store.info(i)]
@@ -698,7 +698,7 @@ class AssistantPanel(QFrame):
             row = QHBoxLayout()
             copy = QPushButton(icons.icon("copy"), "Copiar")
             copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(plain_text(final)))
-            insert = QPushButton(icons.icon("plus"), "Inserir na nota")
+            insert = QPushButton(icons.icon("plus"), "Inserir no documento")
             insert.setEnabled(self.window.editor.doc is not None)
             insert.clicked.connect(lambda: self._insert(final, title, cited))
             t = QLabel(f"{secs:.0f} s")
@@ -752,7 +752,7 @@ class AssistantPanel(QFrame):
             checks.append(("task", c))
             v.addWidget(c)
         if not checks:
-            v.addWidget(QLabel("Nada a propor para esta nota."))
+            v.addWidget(QLabel("Nada a propor para este documento."))
             self._add(box)
             return
         apply = QPushButton("Aplicar")

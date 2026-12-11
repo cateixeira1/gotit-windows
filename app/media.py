@@ -224,7 +224,7 @@ class RecorderDialog(QDialog):
         self.rec.setProperty("primary", True)
         self.pause = QPushButton("Pausar")
         self.pause.setEnabled(False)
-        self.done = QPushButton("Inserir na nota")
+        self.done = QPushButton("Inserir no documento")
         self.done.setEnabled(False)
         cancel = QPushButton("Cancelar")
         row.addWidget(self.rec)

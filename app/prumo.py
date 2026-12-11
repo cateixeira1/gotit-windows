@@ -159,7 +159,7 @@ def export_folder() -> Path:
 
 
 def pdf_path(title: str) -> Path:
-    name = re.sub(r'[\\/:*?"<>|]+', "-", (title or "Nota").strip()) or "Nota"
+    name = re.sub(r'[\\/:*?"<>|]+', "-", (title or "Documento").strip()) or "Documento"
     folder = export_folder()
     path = folder / f"{name}.pdf"
     n = 2

@@ -104,7 +104,7 @@ class TranscribeDialog(QDialog):
         self.lang.setCurrentIndex(max(0, self.lang.findData(saved if saved != "auto" else None)))
         self.place = QComboBox()
         self.place.addItem("Num bloco ao lado do áudio", "card")
-        self.place.addItem("No fim do texto da nota", "story")
+        self.place.addItem("No fim do texto do documento", "story")
         self.place.setCurrentIndex(max(0, self.place.findData(window.settings.value("transcriptionPlace", "card"))))
         form.addRow("Idioma", self.lang)
         form.addRow("Onde colocar", self.place)

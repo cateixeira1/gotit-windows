@@ -387,8 +387,8 @@ class AppLock(QObject):
         QMessageBox.information(
             self.window, "Esqueceu a senha do Got It?",
             "Por segurança, não há como ver a senha. Dá para desfazer o bloqueio apagando a senha dos ajustes do "
-            "Got It!: o passo a passo está no LEIA-ME (seção “Esqueci a senha do Got It!”). As notas não são "
-            "afetadas.")
+            "Got It!: o passo a passo está no LEIA-ME (seção “Esqueci a senha do Got It!”). Os documentos não são "
+            "afetados.")
 
     # ------------------------------------------------------------------ Windows
     def window_shown(self) -> None:
@@ -477,17 +477,17 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
         on = lock.enabled
         sealed = lock.sealed
         if sealed:
-            status.setText(f"Cofre ligado: as notas e as mídias estão cifradas no disco. O Got It! pede a senha ao "
+            status.setText(f"Cofre ligado: os documentos, as notas e as mídias estão cifrados no disco. O Got It! pede a senha ao "
                            f"abrir, depois do tempo sem uso escolhido e quando o Windows é bloqueado ({SHORTCUT} "
                            "tranca na hora); trancado, a chave sai da memória.")
             note.setText("Esqueceu a senha? Na tela de senha, use “Usar a chave de recuperação”. Sem a senha e sem a "
-                         "chave, as notas não podem ser abertas por ninguém.")
+                         "chave, os documentos não podem ser abertos por ninguém.")
         else:
             status.setText(f"Senha para abrir o Got It!: ligada. Ele pede a senha ao abrir, depois do tempo sem uso "
                            f"escolhido e quando o Windows é bloqueado ({SHORTCUT} bloqueia na hora)." if on else
-                           "Senha para abrir o Got It!: desligada. Qualquer pessoa diante deste computador abre as notas.")
-            note.setText("Sem o cofre, as notas ficam no disco sem cifra: quem tiver acesso à pasta da biblioteca (outro "
-                         "programa da sua conta, ou o disco ligado em outro computador) consegue lê-las. Ligue o cofre "
+                           "Senha para abrir o Got It!: desligada. Qualquer pessoa diante deste computador abre os documentos.")
+            note.setText("Sem o cofre, os documentos ficam no disco sem cifra: quem tiver acesso à pasta da biblioteca (outro "
+                         "programa da sua conta, ou o disco ligado em outro computador) consegue lê-los. Ligue o cofre "
                          "para cifrá-las com a senha.")
         seal.setVisible(not sealed)
         recovery.setVisible(sealed)
@@ -531,11 +531,11 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
             reason = passwords.problem(text) if text else None
             if reason:                            # 0.5.1: a senha da trava (mínimo 4) não basta para o cofre
                 text = vault_ui.ask_new_password(dialog, "Senha do cofre",
-                                                 f"A senha atual do Got It! é fraca para cifrar as notas. {reason} "
+                                                 f"A senha atual do Got It! é fraca para cifrar os documentos. {reason} "
                                                  "Crie a senha do cofre: ela passa a abrir o Got It!.")
         else:
             text = vault_ui.ask_new_password(dialog, "Senha do cofre",
-                                             "Esta senha abre o Got It! e cifra as notas. Guarde-a bem.")
+                                             "Esta senha abre o Got It! e cifra os documentos. Guarde-a bem.")
         if text:
             dialog._last_password = None
             vault_ui.enable_vault(lock.window, text)
@@ -600,7 +600,7 @@ class PasswordDialog(QDialog):
         self.info.setStyleSheet(f"color: {theme.DANGER};")
         lay.addWidget(self.info)
         hint = QLabel("Guarde a senha num lugar seguro. Se esquecer, dá para desfazer o bloqueio pelos ajustes do "
-                      "Windows (passo a passo no LEIA-ME); as notas não são afetadas.")
+                      "Windows (passo a passo no LEIA-ME); os documentos não são afetados.")
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {theme.MUTED};")
         lay.addWidget(hint)

@@ -206,7 +206,7 @@ def test_teia_cards_and_open(window, qapp):
     cards = [it for it in ed.scene.items_by_id.values() if it.kind == "noteRef"]
     assert len(cards) == 1
     info = ed.scene.resolve_note(note_id)
-    assert info and info["title"].startswith("Nota")
+    assert info and info["title"].startswith("Documento")
     cards[0].activate()
     pump(qapp, 80)
     assert window.editor.doc["id"] == note_id

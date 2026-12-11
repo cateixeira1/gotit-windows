@@ -1,15 +1,20 @@
 # Got It! para Windows
 
-App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPhone e iPad: texto como no Word, objetos soltos na página, tinta com a pressão da caneta, todas as mídias, Teias e inteligência que roda no próprio computador. Nada das notas sai do computador, a não ser para a nuvem que você escolher (cifrado, com o cofre).
+App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got It! para iPhone e iPad: texto como no Word, objetos soltos na página, tinta com a pressão da caneta, todas as mídias, Teias e inteligência que roda no próprio computador. Nada sai do computador, a não ser para a nuvem que você escolher (cifrado, com o cofre).
 
 ## Instalar
 
 1. Na página **Releases** deste repositório, baixe o **GotIt_Setup_x.y.z.exe** (“Got It! para Windows (última versão)”).
 2. Dê dois cliques. Como o instalador não tem assinatura digital de empresa, o Windows pode mostrar “O Windows protegeu o computador”: clique em **Mais informações** e depois em **Executar assim mesmo**.
-3. O instalador não pede senha de administrador (instala para a sua conta). Para atualizar, rode a versão nova por cima: as notas continuam.
+3. O instalador não pede senha de administrador (instala para a sua conta). Para atualizar, rode a versão nova por cima: os documentos e as notas continuam.
 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
+
+### Novidade (sobre a 0.5.3): documentos e notas
+- Os nomes mudaram no app: o que era “nota” agora é **documento** e a antiga “nota simples” agora é **nota**
+  (menu: **Novo documento** e **Nova nota**). Só os textos da tela mudaram: os arquivos, a biblioteca, as cópias
+  de segurança e os links entre documentos continuam iguais.
 
 ### Novidades da 0.6.0 (nuvem)
 - **Ajustes › Nuvem › Escolher nuvem…**: como no Prumo PDF, o Got It! encontra o OneDrive, o Google Drive, o iCloud
@@ -123,7 +128,7 @@ O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os
 - **Ajustes**: Gemma 4 E2B e EmbeddingGemma 2, da Google.
 
 ### Novidades da 0.1.5
-- **O texto contorna os objetos** (como no Word): ao lado de uma imagem, post-it ou forma as linhas começam depois dele; abaixo, voltam à margem. Cada objeto pode ficar "por cima do texto" (menu do objeto › O texto da nota contorna).
+- **O texto contorna os objetos** (como no Word): ao lado de uma imagem, post-it ou forma as linhas começam depois dele; abaixo, voltam à margem. Cada objeto pode ficar "por cima do texto" (menu do objeto › O texto do documento contorna).
 - **Clicar e digitar** usa o recuo só da primeira linha: a seta de baixo da régua fica na margem.
 - **Arrastar o texto selecionado** leva o trecho para fora do parágrafo, como uma caixa por cima de tudo. **Tabelas**: clicar numa célula põe o cursor nela; arrastar de qualquer ponto move a tabela.
 - **Agrupar** (Ctrl+G) e **Desagrupar** (Ctrl+Shift+G): o grupo se seleciona, move e muda de tamanho junto, com uma moldura de 8 alças.
@@ -136,16 +141,16 @@ O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os
 ## O que tem
 
 **Menu (à esquerda, como no iPad)**
-- Nova nota, nova nota simples, nova Teia e nova pasta; as 9 notas e as 9 Teias mais recentes da pasta mostrada, com a prévia da primeira página, e “Todas as Notas” / “Todas as Teias”.
-- **Pastas por arrastar:** solte uma nota sobre outra e nasce uma pasta com as duas (“Pasta N”, dá para dar nome na hora). Solte sobre uma pasta para mover; sobre “Voltar para…” para subir; sobre a Lixeira para apagar.
-- **Busca** em todas as notas: acentos e maiúsculas não contam e o começo da palavra basta (“indeniz” acha “Indenização”). Entram texto, caixas, post-its, formas, tabelas, transcrições e legendas. Com a busca por significado ligada, aparece também “Por significado”.
+- Novo documento, nova nota, nova Teia e nova pasta; os 9 documentos e notas e as 9 Teias mais recentes da pasta mostrada, com a prévia da primeira página, e “Todos os documentos e notas” / “Todas as Teias”.
+- **Pastas por arrastar:** solte um documento sobre outro e nasce uma pasta com as duas (“Pasta N”, dá para dar nome na hora). Solte sobre uma pasta para mover; sobre “Voltar para…” para subir; sobre a Lixeira para apagar.
+- **Busca** em todos os documentos e notas: acentos e maiúsculas não contam e o começo da palavra basta (“indeniz” acha “Indenização”). Entram texto, caixas, post-its, formas, tabelas, transcrições e legendas. Com a busca por significado ligada, aparece também “Por significado”.
 - **Lixeira**: nada é apagado sozinho; restaurar, apagar para sempre ou esvaziar.
 - Marca da Color Software no rodapé.
 
-**A nota**
+**O documento**
 - Página A4 (ou outro tamanho, em cm), uma embaixo da outra, com as margens “Normal” do Word (2,5 cm em cima e embaixo, 3 cm nos lados). O texto passa sozinho para a página seguinte.
 - **Barra de cima em duas linhas, com tudo à vista**: na 1ª, o que se faz com as palavras (desfazer, estilo, fonte e tamanho, A+ A−, negrito, itálico, sublinhado, tachado, cor do texto e marca-texto); na 2ª, o que se faz com o parágrafo (alinhamentos, listas com marcadores, numeradas e **de tarefas**, recuos, espaçamento, sobrescrito/subscrito, limpar formatação) e inserir/revisar (link, ligar a outra nota, tabela, localizar, revisar o texto, citação ABNT, assinatura, manter com o seguinte, régua). Em janela estreita, a barra quebra em mais linhas e os painéis laterais se recolhem sozinhos.
-- Formatação como no Word: estilos (Título, Subtítulo, Título 1 e 2, Corpo, Citação), marca-texto em 5 cores, links (web, e-mail e **links entre notas**), localizar e substituir. A barra mostra o que está ligado onde está o cursor. Títulos não ficam sozinhos no pé da página e mantêm o recuo do texto; Enter no fim de um título volta ao Corpo.
+- Formatação como no Word: estilos (Título, Subtítulo, Título 1 e 2, Corpo, Citação), marca-texto em 5 cores, links (web, e-mail e **links entre documentos**), localizar e substituir. A barra mostra o que está ligado onde está o cursor. Títulos não ficam sozinhos no pé da página e mantêm o recuo do texto; Enter no fim de um título volta ao Corpo.
 - **Régua** (como a do Word): recuo da primeira linha, recuo deslocado, recuo esquerdo e direito e paradas de tabulação, de 0,25 em 0,25 cm (com Alt, livre). A tecla Tab leva o texto até a parada.
 - **Marca-texto com o botão direito** (como no Prumo): escolha a cor no marca-texto e arraste com o botão direito do mouse sobre o texto. Um clique direito sem arrastar abre o menu.
 - **Lista de tarefas**: botão próprio ou escreva "[] " no começo da linha; clique na caixinha para marcar.
@@ -153,24 +158,24 @@ O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os
 - **Objetos** que se arrastam, redimensionam e giram, com guias de alinhamento (estilo Canva): caixa de texto, formas (retângulo, elipse, losango, triângulo, linha, seta) com texto dentro e cores de contorno e preenchimento, **conexões** entre objetos que acompanham quando eles se mexem, **post-it** em 5 cores, **calendário** com o dia (dois cliques mudam a data), **stickers** (emoji ou imagem), imagens (alças como no Canva — os cantos aumentam sem deformar, as dos lados esticam à vontade; recortar, formato em elipse/losango/triângulo, remover o fundo de papel, legenda embaixo), **PDF** (abre num leitor) e **PDF para anotar** (cada página do PDF vira uma página da nota, para escrever por cima), **áudio** (gravar pelo microfone ou importar; toca no próprio bloco) e **vídeo**. Objetos novos entram no primeiro espaço livre; objeto arrastado fica por cima.
 - **Tinta**: caneta com pressão (Windows Ink), marcador, lápis, borracha (o traço inteiro ou só a parte tocada) e laço para selecionar e mover. O mouse também desenha.
 - **Formas perfeitas**: retângulo, elipse, losango, triângulo, linha e seta desenhados à mão viram formas editáveis; uma linha ligando duas formas vira conexão.
-- **Página**: cabeçalho e rodapé (texto, imagem ou a primeira página de um PDF; o texto da nota fica entre eles; aviso quando um objeto invade), números de página (posição, formato, número inicial, tamanho), **papel** liso, caderno (o texto cai nas pautas), quadriculado ou xadrez, na nota toda, numa página ou em meia página.
-- **Nota simples**: meia folha A4 amarela pautada, com margem vermelha, só para escrever.
+- **Página**: cabeçalho e rodapé (texto, imagem ou a primeira página de um PDF; o texto do documento fica entre eles; aviso quando um objeto invade), números de página (posição, formato, número inicial, tamanho), **papel** liso, caderno (o texto cai nas pautas), quadriculado ou xadrez, na nota toda, numa página ou em meia página.
+- **Nota**: meia folha A4 amarela pautada, com margem vermelha, só para escrever.
 - Painel de páginas com miniaturas, zoom (Ctrl + roda), desfazer e refazer de tudo (Ctrl+Z / Ctrl+Y), gravação automática.
-- **Exportar como PDF** (texto continua texto), **Exportar para o Prumo PDF** (o PDF abre no Prumo; sem ele instalado, abre a Microsoft Store) e **imprimir**. Duplicar a nota, mover para pasta, “Citada em…”.
+- **Exportar como PDF** (texto continua texto), **Exportar para o Prumo PDF** (o PDF abre no Prumo; sem ele instalado, abre a Microsoft Store) e **imprimir**. Duplicar o documento, mover para pasta, “Citado em…”.
 
 **Teias**
-- Página em paisagem com cartões das notas escolhidas (nome, data de criação e prévia). A nota não é copiada: dois cliques abrem a nota. Setas discretas mostram a ordem de criação; ligações próprias, post-its, formas e tinta como numa nota.
+- Página em paisagem com cartões dos documentos escolhidos (nome, data de criação e prévia). O documento não é copiado: dois cliques o abrem. Setas discretas mostram a ordem de criação; ligações próprias, post-its, formas e tinta como num documento.
 
 **Inteligência no computador** (cada modelo é baixado uma vez, só quando você pede, e conferido pelo SHA-256)
-- **Assistente** (Gemma 4 E2B, 2,6 GB — o mesmo modelo e o mesmo motor, LiteRT-LM, do Got It! para iPhone): resumir a nota (cerca de 1/5 dela, com as pendências no fim), perguntas para revisar (cobrindo a nota inteira, com as respostas no fim, para você se testar), organizar a nota (título, pasta e pendências propostos para você aceitar) e perguntar às notas, com as fontes citadas. A resposta pode ser copiada ou inserida na nota. O balão fica sempre dentro da janela.
+- **Assistente** (Gemma 4 E2B, 2,6 GB — o mesmo modelo e o mesmo motor, LiteRT-LM, do Got It! para iPhone): resumir o documento (cerca de 1/5 dele, com as pendências no fim), perguntas para revisar (cobrindo o documento inteiro, com as respostas no fim, para você se testar), organizar a nota (título, pasta e pendências propostos para você aceitar) e perguntar às notas, com as fontes citadas. A resposta pode ser copiada ou inserida na nota. O balão fica sempre dentro da janela.
 - **Revisar o texto**: o assistente devolve só as frases com erro, já corrigidas, e o app aponta o que mudou; os erros aparecem enquanto ele lê. Usa decodificação especulativa (MTP) e os núcleos físicos do processador: num texto de 3.500 caracteres, 38 s contra cerca de 4 min do jeito anterior (medido num computador de 2 núcleos).
 - **Busca por significado** (EmbeddingGemma, 165 MB).
-- **Transcrição de áudio** (Whisper small, 484 MB): num bloco próprio ao lado do áudio ou no texto da nota.
+- **Transcrição de áudio** (Whisper small, 484 MB): num bloco próprio ao lado do áudio ou no texto do documento.
 - **Escrita vira texto** e **equações escritas à mão resolvidas** (até o 2º grau), pelo reconhecimento de escrita do próprio Windows. Para português, instale o manuscrito em Configurações › Hora e idioma › Idioma e região › Português (Brasil) › Opções de idioma.
 
-## Onde ficam as notas
+## Onde ficam os documentos
 
-Em `%LOCALAPPDATA%\Color Software\Got It` (banco SQLite + mídias por SHA-256). Em **Ajustes** dá para abrir a pasta, fazer uma **cópia de segurança** completa numa pasta comum (pendrive, HD externo, OneDrive) e restaurar sem duplicar notas.
+Em `%LOCALAPPDATA%\Color Software\Got It` (banco SQLite + mídias por SHA-256). Em **Ajustes** dá para abrir a pasta, fazer uma **cópia de segurança** completa numa pasta comum (pendrive, HD externo, OneDrive) e restaurar sem duplicar documentos.
 
 ## Diferenças em relação ao iPhone (adaptações do Windows)
 
@@ -178,7 +183,7 @@ Em `%LOCALAPPDATA%\Color Software\Got It` (banco SQLite + mídias por SHA-256). 
 - **Transcrição**: no iPhone é o SpeechAnalyzer da Apple; aqui é o Whisper, também no computador.
 - **Escrita vira texto**: no iPhone é o Vision; aqui é o reconhecedor de escrita do Windows.
 - **Texto em volta dos objetos**: os objetos ficam por cima do texto (no iPhone o texto contorna). O espaço livre para objetos novos considera o texto já escrito.
-- **Apagar deslizando** vira: tecla Delete, botão direito › Apagar, ou arrastar a nota até a Lixeira.
+- **Apagar deslizando** vira: tecla Delete, botão direito › Apagar, ou arrastar o documento até a Lixeira.
 
 ## Para quem for mexer no código
 
