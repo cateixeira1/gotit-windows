@@ -261,6 +261,7 @@ class MainWindow(QMainWindow):
 
     def new_note(self) -> None:
         doc = model.new_document(f"Nota {len(self.store.notes(kind='note')) + 1}")
+        model.apply_default_bands(doc, self.store.bands())     # cabeçalho e rodapé padrão
         self.store.create(doc, self.sidebar.folder_id)
         self.sidebar.browsing = None
         self.open_note(doc["id"])

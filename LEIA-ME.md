@@ -11,6 +11,11 @@ App de notas da Color Software para Windows 10 e 11, irmão do Got It! para iPho
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidade: galeria de cabeçalhos e rodapés e cabeçalho/rodapé padrão
+- Em **Cabeçalho e rodapé**, o botão **Da galeria…** mostra as imagens guardadas no app (PNG, JPG…), como no Word. Toda imagem escolhida por **Arquivo…** já fica guardada na galeria; nela dá para guardar outras, renomear e tirar (tirar não muda os documentos que já usam a imagem).
+- **Usar este cabeçalho (ou rodapé) em todo documento novo**: o documento novo já abre com ele (a nota simples e a Teia não). Desmarcar deixa de ter padrão.
+- Com o cofre ligado, a galeria e os padrões ficam cifrados no banco, e as imagens são mídias cifradas como as outras. A cópia de segurança leva a galeria.
+
 ### Novidades da 0.5.3 (Word + envios + mídia do cofre)
 - Junta a 0.5.2 (Word) com as correções dos envios cifrados: código de conferência maior (a impressão de cada
   cartão) e envios grandes lidos e gravados aos blocos, até 1 GiB.

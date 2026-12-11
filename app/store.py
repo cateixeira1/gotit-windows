@@ -70,6 +70,31 @@ def _row_id(doc_id: str, part: str) -> int:
     return h & 0x7FFFFFFFFFFFFFFF or 1
 
 
+BANDS_KEY = "bands"
+BANDS_GALLERY_MAX = 200
+
+
+def clean_bands(data) -> dict:
+    """Galeria e padrões de cabeçalho e rodapé conferidos (vêm do banco ou de uma cópia de segurança)."""
+    out = {"gallery": [], "header": None, "footer": None}
+    if not isinstance(data, dict):
+        return out
+    seen: set[str] = set()
+    for item in data.get("gallery") or []:
+        if not isinstance(item, dict) or len(out["gallery"]) >= BANDS_GALLERY_MAX:
+            continue
+        digest = item.get("digest")
+        if not isinstance(digest, str) or not ASSET_DIGEST.match(digest) or digest in seen:
+            continue
+        seen.add(digest)
+        name = item.get("name") if isinstance(item.get("name"), str) else ""
+        out["gallery"].append({"id": item["id"] if _valid_id(item.get("id")) else digest[:32], "digest": digest,
+                               "name": name.strip()[:80] or "Imagem"})
+    out["header"] = model.clean_band(data.get("header"))
+    out["footer"] = model.clean_band(data.get("footer"))
+    return out
+
+
 class RestoreError(Exception):
     """Cópia de segurança recusada (danificada, de outro formato ou fora dos limites)."""
 
@@ -324,6 +349,11 @@ class Store:
                 if self.db.execute(f"SELECT 1 FROM main.{t} LIMIT 1").fetchone():
                     self.db.execute(f"DELETE FROM main.{t}")
                     changed = True
+            r = self.db.execute("SELECT value FROM meta WHERE key=? AND typeof(value)='text'", (BANDS_KEY,)).fetchone()
+            if r is not None:
+                self.db.execute("UPDATE meta SET value=? WHERE key=?",
+                                (self._enc(r["value"], "meta", "value", BANDS_KEY), BANDS_KEY))
+                changed = True
             self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('vault', ?)", (v.vault_id,))
         if changed:
             self.compact()
@@ -845,10 +875,54 @@ class Store:
         return self._dec(r["zone"], "asset_zone", "zone", key) if r else None
 
     def used_assets(self) -> set[str]:
-        """Mídias usadas por alguma nota (inclusive as da Lixeira)."""
+        """Mídias usadas por alguma nota (inclusive as da Lixeira) e as guardadas na galeria de cabeçalhos
+        e rodapés."""
         used: set[str] = set()
         for r in self.db.execute("SELECT id, json FROM documents").fetchall():
             used |= model.asset_hashes(self._doc_json(r))
+        used |= self.band_assets()
+        return used
+
+    # ------------------------------------------------------------------ galeria de cabeçalhos e rodapés
+    def bands(self) -> dict:
+        """Imagens guardadas para cabeçalho e rodapé (``gallery``: id, digest, nome) e o cabeçalho e o rodapé
+        padrão de todo documento novo. Fica na tabela meta, cifrado com o cofre ligado."""
+        empty = {"gallery": [], "header": None, "footer": None}
+        r = self.db.execute("SELECT value FROM meta WHERE key=?", (BANDS_KEY,)).fetchone()
+        if r is None or r["value"] is None:
+            return empty
+        try:
+            data = json.loads(self._dec(r["value"], "meta", "value", BANDS_KEY))
+        except (vault_mod.VaultError, ValueError, TypeError):
+            return empty
+        return clean_bands(data)
+
+    def save_bands(self, data: dict) -> dict:
+        data = clean_bands(data)
+        text = json.dumps(data, ensure_ascii=False)
+        self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+                        (BANDS_KEY, self._enc(text, "meta", "value", BANDS_KEY)))
+        return data
+
+    def add_band_image(self, digest: str, name: str) -> dict:
+        """Guarda a imagem na galeria (a mesma imagem não entra duas vezes)."""
+        data = self.bands()
+        for item in data["gallery"]:
+            if item["digest"] == digest:
+                return item
+        item = {"id": model.new_id(), "digest": digest, "name": (name or "Imagem").strip()[:80] or "Imagem"}
+        data["gallery"].insert(0, item)
+        self.save_bands(data)
+        return item
+
+    def band_assets(self) -> set[str]:
+        if self.locked:
+            return set()
+        data = self.bands()
+        used = {g["digest"] for g in data["gallery"]}
+        for key in ("header", "footer"):
+            band = data.get(key) or {}
+            used |= {band[k] for k in ("image", "pdf") if band.get(k)}
         return used
 
     def import_own_bytes(self, data: bytes, ext: str) -> str:
@@ -1004,10 +1078,34 @@ class Store:
                          self._enc(json.dumps(doc, ensure_ascii=False), "documents", "json", doc["id"]), folder_id, trashed))
                     self._index(model.normalize(doc))
                 count += 1
+            wanted_assets |= self._restore_bands(src, sdec)
         finally:
             src.close()
         self._restore_assets(folder / "assets", wanted_assets)
         return count
+
+    def _restore_bands(self, src, sdec) -> set[str]:
+        """Junta a galeria de cabeçalhos e rodapés da cópia à desta biblioteca; os padrões da cópia só entram
+        onde aqui não há padrão."""
+        try:
+            r = src.execute("SELECT value FROM meta WHERE key=?", (BANDS_KEY,)).fetchone()
+            theirs = clean_bands(json.loads(sdec(r["value"], "meta", "value", BANDS_KEY))) if r and r["value"] else None
+        except (sqlite3.Error, vault_mod.VaultError, ValueError, TypeError):
+            self.restore_rejected.append("galeria de cabeçalhos e rodapés")
+            return set()
+        if not theirs:
+            return set()
+        mine = self.bands()
+        have = {g["digest"] for g in mine["gallery"]}
+        mine["gallery"] += [g for g in theirs["gallery"] if g["digest"] not in have]
+        for key in ("header", "footer"):
+            mine[key] = mine[key] or theirs[key]
+        self.save_bands(mine)
+        wanted = {g["digest"] for g in theirs["gallery"]}
+        for key in ("header", "footer"):
+            band = theirs[key] or {}
+            wanted |= {band[k] for k in ("image", "pdf") if band.get(k)}
+        return wanted
 
     def _restore_folders(self, rows) -> set[str]:
         """Pastas da cópia (nome e ligação conferidos, sem voltas: uma pasta dentro dela mesma travaria o menu)."""
