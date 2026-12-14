@@ -11,6 +11,20 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.6.3 (PDF com senha)
+- **Exportar como PDF com senha…** (menu do documento): o PDF só abre com a senha que você escolher, em qualquer
+  leitor de PDF (Adobe, Edge, Chrome, iPhone). É a criptografia padrão de PDF com AES-256, a mesma do “Proteger com
+  senha” do Prumo PDF para Windows. A senha precisa de 12 ou mais caracteres, com letras e sem sequências como
+  12345.
+- O Got It! não guarda essa senha e não tem botão para gerar nem para copiar: os campos não deixam copiar nem
+  recortar, mesmo com “Mostrar a senha”. Mande a senha por um canal diferente do PDF (se o PDF vai por e-mail, a
+  senha vai por mensagem). Se ela for esquecida, não há como abrir o PDF.
+- O PDF é feito e cifrado na memória: nenhuma cópia sem senha passa pelo disco.
+- **Exportar como PDF** continua como antes, sem senha, para mandar uma versão que qualquer pessoa abre.
+- Com senha comum, a proteção vale o que vale a senha: quem tiver o arquivo pode testar senhas fora de qualquer
+  programa. Prefira senhas longas (uma frase de quatro ou cinco palavras serve).
+
+
 ### Novidades da 0.6.2 (segurança)
 Correções da auditoria de 11/12/2026, sobre a 0.6.1:
 - **Nuvem com cofre:** o aviso de que um documento ou pasta foi apagado também vai cifrado e selado. Antes, quem
@@ -192,7 +206,7 @@ cabeçalhos e rodapés e o ícone no tamanho normal, sobre a 0.5.3 (Word, envios
 - **Página**: cabeçalho e rodapé (texto, imagem ou a primeira página de um PDF; o texto do documento fica entre eles; aviso quando um objeto invade), números de página (posição, formato, número inicial, tamanho), **papel** liso, caderno (o texto cai nas pautas), quadriculado ou xadrez, na nota toda, numa página ou em meia página.
 - **Nota**: meia folha A4 amarela pautada, com margem vermelha, só para escrever.
 - Painel de páginas com miniaturas, zoom (Ctrl + roda), desfazer e refazer de tudo (Ctrl+Z / Ctrl+Y), gravação automática.
-- **Exportar como PDF** (texto continua texto), **Exportar para o Prumo PDF** (o PDF abre no Prumo; sem ele instalado, abre a Microsoft Store) e **imprimir**. Duplicar o documento, mover para pasta, “Citado em…”.
+- **Exportar como PDF** (texto continua texto), **Exportar como PDF com senha** (AES-256), **Exportar para o Prumo PDF** (o PDF abre no Prumo; sem ele instalado, abre a Microsoft Store) e **imprimir**. Duplicar o documento, mover para pasta, “Citado em…”.
 
 **Teias**
 - Página em paisagem com cartões dos documentos escolhidos (nome, data de criação e prévia). O documento não é copiado: dois cliques o abrem. Setas discretas mostram a ordem de criação; ligações próprias, post-its, formas e tinta como num documento.

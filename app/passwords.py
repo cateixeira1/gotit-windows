@@ -43,10 +43,11 @@ def _longest_run(pw: str) -> int:
     return best
 
 
-def problem(pw: str) -> str | None:
-    """Motivo para recusar a senha (texto da interface), ou None se ela pode ser usada."""
+def problem(pw: str, generator: bool = True) -> str | None:
+    """Motivo para recusar a senha (texto da interface), ou None se ela pode ser usada. `generator`: a janela
+    tem o botão Gerar senha (o PDF com senha não tem: 0.6.3)."""
     if len(pw) < MIN_LENGTH:
-        return "Use pelo menos 12 caracteres, ou clique em Gerar senha."
+        return "Use pelo menos 12 caracteres, ou clique em Gerar senha." if generator else "Use pelo menos 12 caracteres."
     if not any(c.isalpha() for c in pw):
         return "Use também letras: só números costuma ser data, telefone ou documento."
     if len(set(pw.casefold())) < MIN_DISTINCT:
@@ -56,11 +57,12 @@ def problem(pw: str) -> str | None:
     return None
 
 
-def strength(pw: str) -> tuple[str, str]:
+def strength(pw: str, generator: bool = True) -> tuple[str, str]:
     """Texto e cor do medidor de força."""
     if not pw:
-        return ("Dica: use 12 ou mais caracteres, ou clique em Gerar senha.", "secondary")
-    if problem(pw):
+        return ("Dica: use 12 ou mais caracteres, ou clique em Gerar senha." if generator else
+                "Dica: use 12 ou mais caracteres, com letras, números e símbolos.", "secondary")
+    if problem(pw, generator):
         return ("Senha fraca.", "red")
     kinds = sum(bool(f(pw)) for f in (lambda s: any(c.islower() for c in s),
                                        lambda s: any(c.isupper() for c in s),

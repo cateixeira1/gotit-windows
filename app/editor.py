@@ -3039,6 +3039,7 @@ class Editor(QWidget):
             a.triggered.connect(self._toggle_chrono)
             m.addSeparator()
         m.addAction(icons.icon("export"), "Exportar como PDF… (Ctrl+Shift+E)").triggered.connect(self.export_pdf)
+        m.addAction(icons.icon("export"), "Exportar como PDF com senha…").triggered.connect(self.export_pdf_protected)
         m.addAction(icons.icon("pdf"), "Exportar para o Prumo PDF").triggered.connect(self.export_to_prumo)
         if not web:
             src = self.docx_source()
@@ -3154,6 +3155,35 @@ class Editor(QWidget):
         self.export_pdf_to(dest)
         self.toast("PDF exportado.")
 
+    def export_pdf_protected(self) -> None:
+        """0.6.3: o PDF sai cifrado (AES-256, o padrão de PDF, como o "Proteger com senha" do Prumo PDF) com
+        uma senha que a pessoa escolhe e combina com quem recebe. O PDF é feito e cifrado na memória: nenhuma
+        cópia sem senha passa pelo disco. O Got It! não guarda a senha nem oferece copiá-la."""
+        if self.scene is None:
+            return
+        import pdfsenha
+        import pdfsenha_ui
+        w = model.words(self.doc)
+        password = pdfsenha_ui.ask(self, w.of)
+        if not password:
+            return
+        title = self.doc.get("title") or w.Noun
+        name = re.sub(r'[\\/:*?"<>|]', "-", title) + " (com senha).pdf"
+        dest, _ = QFileDialog.getSaveFileName(self, "Exportar como PDF com senha", str(Path(self._last_dir()) / name),
+                                              "PDF (*.pdf)")
+        if not dest:
+            return
+        if not dest.lower().endswith(".pdf"):
+            dest += ".pdf"
+        try:
+            pdfsenha.write(dest, self.export_pdf_bytes(), password)
+        except Exception as exc:  # noqa: BLE001 - mostra o erro em vez de fechar o app
+            QMessageBox.warning(self, "PDF com senha", f"Não foi possível exportar o PDF com senha: {exc}")
+            return
+        self._write_zone(dest)
+        self._remember_dir(dest)
+        self.toast("PDF com senha exportado. Mande a senha por outro canal, não junto com o PDF.", 5000)
+
     def export_to_prumo(self) -> None:
         """A nota em PDF, aberta no Prumo PDF para trabalhar lá. Sem o Prumo instalado, a página
         dele na Microsoft Store.
@@ -3229,7 +3259,13 @@ class Editor(QWidget):
         rect = QRectF(0, 0, writer.width(), writer.height())
         self._paint_pages(painter, rect, writer.newPage)
         painter.end()
+        if isinstance(dest, (str, Path)):
+            self._write_zone(dest)
+
+    def _write_zone(self, dest) -> None:
+        """A marca "baixado da internet" mais forte das mídias do documento vai para o PDF exportado."""
         import winzone
+        sc = self.scene
         used = set(model.asset_hashes(self.doc))           # o documento salvo e o que está na tela agora
         used |= {it.data_state.get(k) for it in sc.items_by_id.values() for k in ("asset", "poster", "original")}
         winzone.write_zone(dest, winzone.strongest(self.store.zone(d) for d in used if d))

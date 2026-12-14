@@ -26,6 +26,11 @@ hiddenimports += collect_submodules("winrt")
 binaries += collect_dynamic_libs("pillow_heif")
 datas += collect_data_files("pypdfium2_raw") + collect_data_files("pypdfium2")
 datas += collect_data_files("docx")          # modelo em branco do python-docx (exportar para o Word)
+# PDF com senha (0.6.3): o pikepdf traz o qpdf compilado (DLLs) junto do módulo.
+_d, _b, _h = collect_all("pikepdf")
+datas += _d
+binaries += _b
+hiddenimports += _h
 
 a = Analysis(
     [os.path.join(APP, "main.py")],
