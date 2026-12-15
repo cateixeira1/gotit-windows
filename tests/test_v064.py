@@ -6,9 +6,8 @@ maior do que no Got It!. A causa era do Got It!: a fonte em pontos posta direto 
 do aparelho (QPdfWriter a 300 dpi), e o texto das notas na da tela. Numeração de 11 pt saía com ~46 pt no PDF.
 """
 
-import io
-
-import pdfplumber
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QFont, QPainter, QPdfWriter
 
@@ -16,8 +15,19 @@ from conftest import pump
 
 
 def _sizes(data: bytes) -> dict[str, float]:
-    with pdfplumber.open(io.BytesIO(data)) as pdf:
-        return {w["text"]: w["size"] for w in pdf.pages[0].extract_words(extra_attrs=["size"])}
+    """Tamanho da fonte (pt) da primeira letra de cada palavra da 1ª página."""
+    pdf = pdfium.PdfDocument(data)
+    try:
+        tp = pdf[0].get_textpage()
+        text = tp.get_text_range(0, tp.count_chars())
+        out, i = {}, 0
+        for word in text.split():
+            i = text.index(word, i)
+            out[word] = pdfium_c.FPDFText_GetFontSize(tp, i)
+            i += len(word)
+        return out
+    finally:
+        pdf.close()
 
 
 def test_page_numbers_header_and_body_keep_screen_proportions(window, qapp):
