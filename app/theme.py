@@ -56,6 +56,31 @@ def ui_font(size: float = 9.5, bold: bool = False) -> QFont:
     return f
 
 
+def screen_dpi() -> float:
+    """A resolução com que o Qt mede o texto sem aparelho de desenho (a do texto das notas): a da tela principal."""
+    screen = QGuiApplication.primaryScreen()
+    return float(round(screen.logicalDotsPerInchY())) if screen is not None else 96.0
+
+
+def on_device(font: QFont, painter) -> QFont:
+    """
+    A fonte para desenhar direto no QPainter do canvas com o mesmo tamanho que tem na tela.
+
+    0.6.4: o texto das notas (QTextDocument) é medido na resolução da tela, mas uma fonte em pontos posta direto no
+    QPainter é medida na resolução do aparelho. No PDF (QPdfWriter a 300 dpi) e na impressora, a numeração das
+    páginas, o texto do cabeçalho e do rodapé, as legendas e as etiquetas saíam ~3x maiores que na tela. Fonte em
+    pixels (setPixelSize) já acompanha a escala do canvas e passa sem mudança.
+    """
+    device = painter.device() if painter is not None else None
+    dpi = float(device.logicalDpiY()) if device is not None else 0.0
+    ref = screen_dpi()
+    if dpi <= 0 or abs(dpi - ref) < 0.5 or font.pointSizeF() <= 0:
+        return font
+    f = QFont(font)
+    f.setPointSizeF(font.pointSizeF() * ref / dpi)
+    return f
+
+
 def default_text_family() -> str:
     """Fonte padrão do texto das notas (a do sistema, como a San Francisco no iPhone)."""
     families = set(QFontDatabase.families())

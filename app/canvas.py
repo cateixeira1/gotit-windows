@@ -383,7 +383,7 @@ class PageItem(QGraphicsItem):
             if band.get("text"):
                 f = QFont(c.default_family)
                 f.setPointSizeF(float(band.get("fontSize") or 10))
-                painter.setFont(f)
+                painter.setFont(theme.on_device(f, painter))
                 painter.setPen(QColor("#4B5563"))
                 painter.drawText(text_rect, flag | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, band["text"])
         numbers = canvas.get("pageNumbers")
@@ -395,7 +395,7 @@ class PageItem(QGraphicsItem):
             text = model.page_number_text(numbers.get("format") or "n", self.index + start, total)
             f = QFont(c.default_family)
             f.setPointSizeF(float(numbers.get("size") or 11))
-            painter.setFont(f)
+            painter.setFont(theme.on_device(f, painter))   # 0.6.4: no PDF saía ~3x maior que na tela
             painter.setPen(QColor("#374151"))
             y0, y1 = (h0, h1) if numbers.get("position") == "header" else (f0, f1)
             align = numbers.get("alignment") or "center"

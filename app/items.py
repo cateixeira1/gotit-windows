@@ -807,7 +807,7 @@ class TranscriptItem(TextBlock):
             return
         painter.drawPixmap(QRectF(12, 8, 18, 18), pm, QRectF(pm.rect()))
         painter.setPen(QColor("#3B5B8C"))
-        painter.setFont(theme.ui_font(9.5, True))
+        painter.setFont(theme.on_device(theme.ui_font(9.5, True), painter))
         painter.drawText(QRectF(36, 6, self.w - 48, 22), Qt.AlignmentFlag.AlignVCenter, "Transcrição")
         painter.setPen(QPen(QColor("#DDE3EC"), 1))
         painter.drawLine(QPointF(10, self.header - 4), QPointF(self.w - 10, self.header - 4))
@@ -1071,7 +1071,7 @@ class ImageItem(BlockItem):
         cap = self.shown_caption()
         if cap:
             painter.save()
-            painter.setFont(self._caption_font())
+            painter.setFont(theme.on_device(self._caption_font(), painter))
             painter.setPen(QColor("#52606D"))
             painter.drawText(self.caption_rect(), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap), cap)
             painter.restore()
@@ -1157,7 +1157,7 @@ class PdfItem(BlockItem):
         painter.setBrush(QColor(31, 41, 51, 200))
         painter.drawRoundedRect(badge, 6, 6)
         painter.setPen(QColor("white"))
-        painter.setFont(theme.ui_font(8))
+        painter.setFont(theme.on_device(theme.ui_font(8), painter))
         n = self.canvas.assets.pdf_page_count(digest) if digest else 0
         name = self.data_state.get("caption") or "PDF"
         label = f"{name} · {n} pág." if n else name
@@ -1214,12 +1214,12 @@ class AudioItem(BlockItem):
             painter.setBrush(ACCENT)
             painter.drawRoundedRect(done, 2, 2)
         painter.setPen(QColor("#1F2933"))
-        painter.setFont(theme.ui_font(9, True))
+        painter.setFont(theme.on_device(theme.ui_font(9, True), painter))
         title = self.data_state.get("caption") or "Áudio"
         fm = QFontMetricsF(theme.ui_font(9, True))
         painter.drawText(QRectF(x0, 6, bar.width() - 60, r.height() / 2 - 4), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
                          fm.elidedText(title, Qt.TextElideMode.ElideRight, bar.width() - 64))
-        painter.setFont(theme.ui_font(8.5))
+        painter.setFont(theme.on_device(theme.ui_font(8.5), painter))
         painter.setPen(QColor("#6B7682"))
         t = f"{fmt_time(pos)} / {fmt_time(dur)}" if dur else fmt_time(pos)
         painter.drawText(QRectF(bar.right() - 90, 6, 90, r.height() / 2 - 4), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight, t)
@@ -1272,7 +1272,7 @@ class VideoItem(BlockItem):
         painter.drawPixmap(QRectF(c.x() - d * 0.22, c.y() - d * 0.25, d * 0.5, d * 0.5), pm, QRectF(pm.rect()))
         dur = float(self.data_state.get("duration") or 0)
         if dur:
-            painter.setFont(theme.ui_font(8.5, True))
+            painter.setFont(theme.on_device(theme.ui_font(8.5, True), painter))
             painter.setPen(QColor("white"))
             painter.drawText(r.adjusted(8, 6, -10, -6), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, fmt_time(dur))
 
@@ -1316,13 +1316,13 @@ class NoteRefItem(BlockItem):
             painter.setPen(QPen(QColor("#C3CAD2"), 1))
             painter.drawRect(preview)
         painter.setPen(QColor("#1F2933"))
-        painter.setFont(theme.ui_font(10, True))
+        painter.setFont(theme.on_device(theme.ui_font(10, True), painter))
         title = info["title"] if info else "Documento indisponível"
         fm = QFontMetricsF(theme.ui_font(10, True))
         painter.drawText(QRectF(12, r.height() - title_h, r.width() - 24, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          fm.elidedText(title, Qt.TextElideMode.ElideRight, r.width() - 24))
         painter.setPen(QColor("#6B7682"))
-        painter.setFont(theme.ui_font(8.5))
+        painter.setFont(theme.on_device(theme.ui_font(8.5), painter))
         painter.drawText(QRectF(12, r.height() - title_h + 18, r.width() - 24, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          info["created"] if info else "")
 
