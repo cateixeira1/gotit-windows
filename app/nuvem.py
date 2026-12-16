@@ -199,6 +199,7 @@ class Result:
     sealed_now: bool = False
     rejected: list = field(default_factory=list)
     received_ids: set = field(default_factory=set)
+    exchange_changed: bool = False
     at: float = 0.0
 
 
@@ -348,6 +349,7 @@ class Sync:
         self._media(res)
         if st.sealed:
             self._push_keyfile()
+            res.exchange_changed = self._sync_exchange()
             self._mark_sealed()                       # daqui em diante, esta pasta não volta a aceitar nada às claras
         res.rejected = list(st.restore_rejected)
         self.full_done = True
@@ -749,6 +751,53 @@ class Sync:
         except (OSError, vault_mod.VaultError):
             pass
 
+    # ------------------------------------------------------------------ conexões dos envios cifrados
+    EXCHANGE_NAME = "troca.gotit"
+
+    def _sync_exchange(self) -> bool:
+        """0.6.4: as chaves de troca (envios cifrados com o Prumo PDF) vão pela nuvem, seladas pelo cofre, como o
+        arquivo de chaves. Os computadores e iPhones com o mesmo cofre usam a mesma identidade: o Prumo guarda um
+        parceiro por cofre, e duas identidades no mesmo cofre se derrubariam. Se as duas pontas têm chaves
+        diferentes, ficam as da nuvem (todas convergem para ela) e os parceiros se juntam; com as mesmas chaves,
+        vale a cópia gravada por último. Devolve True se a cópia
+        deste computador mudou."""
+        import envelope
+        v = self.store.vault
+        local, cloud = self.store.data_dir / self.EXCHANGE_NAME, self.root / self.EXCHANGE_NAME
+        try:
+            lb = local.read_bytes() if local.is_file() else None
+            cb = cloud.read_bytes() if cloud.is_file() else None
+            if lb == cb:
+                return False
+            if cb is None:
+                _write_atomic(cloud, lb)
+                return False
+            mine = envelope.Identity.from_bytes(v.open_blob(lb, "troca")) if lb is not None else None
+            theirs = envelope.Identity.from_bytes(v.open_blob(cb, "troca"))
+        except Exception:  # noqa: BLE001 - registro danificado ou de outro cofre: fica como está
+            return False
+        if mine is not None and (mine.kx_private, mine.sig_private) == (theirs.kx_private, theirs.sig_private):
+            # As mesmas chaves: vale a cópia gravada por último (conectar e desconectar aqui ou lá).
+            try:
+                if os.stat(local).st_mtime > os.stat(cloud).st_mtime:
+                    _write_atomic(cloud, lb)
+                    return False
+                _write_atomic(local, cb)
+            except OSError:
+                return False
+            return True
+        merged = merge_identities(theirs, mine)
+        changed_cloud = merged.to_bytes() != theirs.to_bytes()
+        changed_local = mine is None or merged.to_bytes() != mine.to_bytes()
+        try:
+            if changed_cloud:
+                _write_atomic(cloud, v.seal_blob(merged.to_bytes(), "troca"))
+            if changed_local:
+                _write_atomic(local, v.seal_blob(merged.to_bytes(), "troca") if changed_cloud else cb)
+        except OSError:
+            return False
+        return changed_local
+
     # ------------------------------------------------------------------ mídias
     def _media_dest(self, local: Path) -> Path:
         return self.root / MEDIA / local.parent.name / local.name
@@ -791,3 +840,17 @@ class Sync:
             self.missing = {d for d in before if not st.asset_path(d)}
             res.media_received = len(before) - len(self.missing)
         res.media_waiting = len(self.missing)
+
+
+def merge_identities(cloud, local):
+    """As chaves da nuvem; os parceiros dos dois lados (o mesmo cofre e app: o pareado por último)."""
+    import envelope
+    merged = envelope.Identity(cloud.kx_private, cloud.sig_private, [dict(p) for p in cloud.partners])
+    for p in (local.partners if local is not None else []):
+        mine = merged.partner(p["vault_id"], p["app"])
+        if mine is None or p.get("paired", 0) > mine.get("paired", 0):
+            merged.partners = [q for q in merged.partners if not (q["vault_id"] == p["vault_id"] and q["app"] == p["app"])]
+            merged.partners.append(dict(p))
+    merged.partners.sort(key=lambda p: (p.get("paired", 0), p["vault_id"], p["app"]))
+    merged.partners = merged.partners[-envelope.MAX_PARTNERS:]
+    return merged

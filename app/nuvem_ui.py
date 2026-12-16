@@ -99,6 +99,8 @@ class CloudSync(QObject):
         finally:
             self._running = False
         self.error, self.needs_vault, self.last = None, None, res
+        if res.exchange_changed:
+            w._exchange = None                             # as conexões chegaram de outro aparelho com o mesmo cofre
         if res.received or res.removed or res.conflicts:
             w.sidebar.refresh()
             doc = w.editor.doc
