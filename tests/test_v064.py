@@ -197,3 +197,61 @@ def test_clean_copy_of_huge_photos_is_capped(qapp):
     assert ext == ".jpg" and (img.width(), img.height()) == (4096, 2048)
     data, ext = cleaner.encode_image(800, 600, True, bytes(800 * 600 * 4))
     assert ext == ".png" and QImage.fromData(data).width() == 800
+
+
+def test_new_media_keeps_only_the_safe_copy(window, qapp, tmp_path):
+    """0.6.4: imagem, áudio e vídeo novos ficam só com a cópia higienizada; o original some na limpeza."""
+    from test_seguranca2 import _png, _video, wait_for
+    from test_v015 import open_new
+    store = window.store
+    ed = open_new(window, qapp)
+    shot = tmp_path / "print.png"
+    shot.write_bytes(_png(40, 30))
+    ed.insert_image(shot)
+    img = [x for x in ed.scene.items_by_id.values() if x.kind == "image"][0]
+    original_img = store.import_asset(shot)
+    assert img.data_state["asset"] != original_img
+    assert store.asset_path(img.data_state["asset"]).suffix == ".png"       # print de tela continua PNG
+
+    mov = tmp_path / "audiencia.mov"
+    _video(mov, frames=10)
+    ed.insert_video(mov)
+    vid = [x for x in ed.scene.items_by_id.values() if x.kind == "video"][0]
+    original_vid = vid.data_state["asset"]
+    assert wait_for(qapp, lambda: vid.data_state["asset"] != original_vid, 120)
+    clean = vid.data_state["asset"]
+    assert store.clean_info(original_vid) == ("ok", clean) and store.clean_info(clean)[0] == "self"
+    assert store.asset_path(ed.playable_digest(vid)) == store.asset_path(clean)
+    ed.history.undo()                                          # desfazer a inserção e refazer: volta a cópia
+    ed.history.redo()
+    vid = [x for x in ed.scene.items_by_id.values() if x.kind == "video"][0]
+    assert vid.data_state["asset"] == clean
+    ed.save_now()
+    removed = store.collect_garbage(min_age_seconds=0)
+    assert removed >= 2
+    assert store.asset_path(original_img) is None and store.asset_path(original_vid) is None
+    assert store.asset_path(clean) is not None and store.asset_path(img.data_state["asset"]) is not None
+
+
+def test_media_cleaned_after_leaving_the_document_is_swapped_there(window, qapp, tmp_path):
+    from test_seguranca2 import _video, wait_for
+    from test_v015 import open_new
+    store = window.store
+    ed = open_new(window, qapp)
+    first = ed.doc["id"]
+    mov = tmp_path / "v.mov"
+    _video(mov, frames=10)
+    window.assets.cleaner.paused = True
+    try:
+        ed.insert_video(mov)
+        original = [x for x in ed.scene.items_by_id.values() if x.kind == "video"][0].data_state["asset"]
+        ed.save_now()
+        open_new(window, qapp)                                  # outro documento aberto
+        assert ed.doc["id"] != first
+    finally:
+        window.assets.cleaner.paused = False
+    assert wait_for(qapp, lambda: store.clean_digest(original) is not None, 120)
+    qapp.processEvents()
+    clean = store.clean_digest(original)
+    assert wait_for(qapp, lambda: [b for b in store.load(first)["blocks"] if b.get("asset") == clean], 30)
+    assert not [b for b in store.load(first)["blocks"] if b.get("asset") == original]

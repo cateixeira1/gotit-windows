@@ -206,6 +206,7 @@ class Editor(QWidget):
         self.eraser_radius = 9.0
         self.show_chronology = True
         self._waiting_media: set[str] = set()      # vídeos e áudios pedidos antes de a cópia segura ficar pronta
+        self._adopt_media: set[str] = set()        # 0.6.4: originais inseridos agora; a cópia segura os substitui
         self._find_dialog = None
         self._last_state = None
         self._ink_pending: list = []
@@ -1441,7 +1442,7 @@ class Editor(QWidget):
         if state != "ok":
             self._unsafe_toast(f"a imagem {path.name}" if state == "failed" else path.name, state)
             return None
-        return digest
+        return self.store.adopt_clean(digest) or digest      # 0.6.4: fica só a cópia segura
 
     def choose_images(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Inserir imagens", self._last_dir(), IMAGE_FILTER)
@@ -1569,6 +1570,7 @@ class Editor(QWidget):
                 if state != "ok":
                     self._unsafe_toast("a imagem colada" if state == "failed" else "A imagem colada", state)
                     return
+                digest = self.store.adopt_clean(digest) or digest
                 iw, ih = self.assets.image_size(digest)
                 w, h = self._fit(iw / 1.33, ih / 1.33)
                 self._add("image", w, h, "Imagem", at=at, asset=digest, caption="Imagem colada")
@@ -1626,6 +1628,7 @@ class Editor(QWidget):
 
     def insert_video(self, path: Path, at=None) -> None:
         digest = self._import_original(path)
+        digest = self._adopt_later(digest)
         item = self._add("video", 320, 180, "Vídeo", at=at, asset=digest, caption=path.stem)
         self._media_metadata(item, digest)
         quality = self.settings.value(VIDEO_IMPORT_KEY, "original")
@@ -1696,6 +1699,8 @@ class Editor(QWidget):
         digest = self._import_original(path, path.suffix or ".m4a")
         if own:
             self.store.set_clean(digest, "self")
+        else:
+            digest = self._adopt_later(digest)
         item = self._add("audio", 300, model.AUDIO_HEIGHT, "Áudio", at=at, asset=digest, caption=caption or path.stem)
         self._media_metadata(item, digest)
 
@@ -1988,7 +1993,38 @@ class Editor(QWidget):
             self._unsafe_toast(f"este {what}", state)
         return None
 
+    def _adopt_later(self, digest: str) -> str:
+        """0.6.4: áudio ou vídeo inserido agora fica só com a cópia reconvertida. Se ela já existe (o mesmo arquivo
+        entrou antes), já entra no lugar; senão, entra quando o leitor isolado terminar (media_cleaned)."""
+        adopted = self.store.adopt_clean(digest)
+        if adopted:
+            return adopted
+        self._adopt_media.add(digest)
+        return digest
+
+    def _adopt_cleaned(self, digest: str) -> None:
+        if self.assets.cleaner.state(digest) in ("unsafe", "failed"):
+            self._adopt_media.discard(digest)
+            return
+        clean = self.store.adopt_clean(digest)
+        if not clean:
+            return                                   # ainda não (o aviso pode ser só da capa e da duração)
+        self._adopt_media.discard(digest)
+        for item in list(self.scene.items_by_id.values()):
+            if item.data_state.get("asset") == digest:
+                self._patch_block(item, {"asset": clean})        # vale também no desfazer
+        self._waiting_media.discard(digest)
+        self.store.replace_media(digest, clean, skip=(self.doc or {}).get("id"))
+
     def media_cleaned(self, digest: str) -> None:
+        if digest in self._adopt_media:
+            waiting = digest in self._waiting_media
+            self._adopt_cleaned(digest)
+            if digest in self._adopt_media:
+                return                                   # só a capa e a duração ficaram prontas
+            if waiting and self.assets.cleaner.state(digest) == "ok":
+                self.toast("Pronto: já dá para tocar.", 3000)
+                return
         if digest in self._waiting_media:
             self._waiting_media.discard(digest)
             state = self.assets.cleaner.state(digest)

@@ -340,9 +340,9 @@ def test_sealed_media_goes_through_reader(window, qapp, tmp_path):
     src.write_bytes(_jpeg_rotated())
     ed.insert_image(src)
     img_item = [x for x in ed.scene.items_by_id.values() if x.kind == "image"][0]
-    original = img_item.data_state["asset"]
-    status, clean = store.clean_info(original)
-    assert status == "ok" and clean != original
+    clean = img_item.data_state["asset"]                     # 0.6.4: a nota usa a cópia higienizada
+    original = store.import_asset(src)
+    assert store.clean_info(original) == ("ok", clean) and clean != original
     assert store.asset_path(clean).suffix == ".gotitc"
     assert b"Fabricante-segredo" not in store.asset_bytes(clean)
     pic = window.assets.image(original, 512)

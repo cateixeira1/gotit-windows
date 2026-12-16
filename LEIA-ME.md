@@ -24,6 +24,10 @@ O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os
   resultado não relê mais o documento todo); a cópia de exibição de fotos muito grandes (48 megapixels ou mais) fica
   com até 4096 pixels, sem mudar o original; o instalador deixou de levar partes do Qt e um acelerador de downloads
   que o Got It! não usa, e as fontes de escrita à mão ficaram só com os alfabetos latinos.
+- **Mídia nova ocupa a metade**: fotos, áudios e vídeos inseridos a partir desta versão ficam guardados uma vez só,
+  na cópia segura feita pelo leitor isolado (fotos até 4096 pixels, vídeo até Full HD, áudio AAC). O original deixa
+  de ser guardado, então "Salvar como" e a nuvem entregam essa cópia. Prints em PNG continuam PNG. As mídias que já
+  estavam na biblioteca não mudam.
 
 ### Novidades da 0.6.3 (PDF com senha)
 - **Exportar como PDF com senha…** (menu do documento): o PDF só abre com a senha que você escolher, em qualquer

@@ -933,6 +933,37 @@ class Store:
             return None
         return info[1]
 
+    def adopt_clean(self, original: str | None) -> str | None:
+        """0.6.4: mídia nova fica só com a cópia higienizada. A cópia passa a ser a própria mídia ("self") e o
+        original, sem uso, some na limpeza de mídias. None se ainda não há cópia pronta."""
+        clean = self.clean_digest(original)
+        if clean is None or clean == original:
+            return None
+        if (self.clean_info(clean) or ("",))[0] not in ("ok", "self"):
+            self.set_clean(clean, "self")
+        return clean
+
+    def replace_media(self, old: str, new: str, skip: str | None = None) -> int:
+        """Troca a mídia de blocos (áudio, vídeo, imagem) em todos os documentos, menos `skip` (o que está aberto
+        no editor, que troca na própria tela). Devolve quantos documentos mudaram."""
+        changed = 0
+        for r in self.db.execute("SELECT id, json FROM documents").fetchall():
+            if r["id"] == skip:
+                continue
+            try:
+                doc = self._doc_json(r)
+            except Exception:  # noqa: BLE001
+                continue
+            hit = False
+            for b in doc.get("blocks", []):
+                if b.get("asset") == old:
+                    b["asset"] = new
+                    hit = True
+            if hit:
+                self.save(doc, touch=False)
+                changed += 1
+        return changed
+
     def clean_path(self, digest: str | None) -> Path | None:
         """O arquivo no disco da cópia higienizada (cifrado, com o cofre)."""
         d = self.clean_digest(digest)

@@ -140,11 +140,12 @@ def test_image_is_rebuilt_from_pixels(window, qapp, tmp_path):
     src.write_bytes(_jpeg_rotated())
     ed.insert_image(src)
     item = [x for x in ed.scene.items_by_id.values() if x.kind == "image"][0]
-    original = item.data_state["asset"]
     store = window.store
-    assert store.asset_path(original).read_bytes() == src.read_bytes()     # o original fica guardado
-    status, clean = store.clean_info(original)
-    assert status == "ok" and clean != original
+    # 0.6.4: a nota usa a cópia refeita dos pixels; o original não é mais usado (some na limpeza)
+    clean = item.data_state["asset"]
+    original = store.import_asset(src)
+    assert clean != original and store.clean_info(original) == ("ok", clean)
+    assert store.clean_info(clean)[0] == "self"
     data = store.asset_path(clean).read_bytes()
     assert b"Fabricante-segredo" not in data and b"comentario escondido" not in data
     img = window.assets.image(original, 512)
@@ -356,6 +357,7 @@ def test_pasted_image_bytes_go_through_reader(window, qapp):
     ed.insert_mime_image(md)
     item = [x for x in ed.scene.items_by_id.values() if x.kind == "image"][0]
     d = item.data_state["asset"]
-    status, clean = window.store.clean_info(d)
-    assert status == "ok" and clean != d
+    original = window.store.import_bytes(_png(25, 15), ".png")
+    assert window.store.clean_info(original) == ("ok", d) and d != original     # 0.6.4: a nota usa a cópia
+    assert window.store.clean_info(d)[0] == "self"
     assert window.assets.image(d).width() == 25

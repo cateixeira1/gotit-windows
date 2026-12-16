@@ -45,8 +45,18 @@ def kind_of(path: Path | None) -> str | None:
 CLEAN_MAX_SIDE = 4096
 
 
-def encode_image(w: int, h: int, alpha: bool, pixels) -> tuple[bytes, str]:
-    """Pixels crus → PNG (com transparência) ou JPEG, gravados pelo Qt deste processo."""
+LOSSLESS_MAGIC = (b"\x89PNG", b"GIF8", b"BM", b"II*\x00", b"MM\x00*")
+
+
+def lossless(data: bytes) -> bool:
+    """O arquivo recebido é de um formato sem perda (PNG, GIF, BMP, TIFF)? Só olha os primeiros bytes."""
+    return data[:4].startswith(LOSSLESS_MAGIC)
+
+
+def encode_image(w: int, h: int, alpha: bool, pixels, keep_lossless: bool = False) -> tuple[bytes, str]:
+    """Pixels crus → PNG (com transparência, ou quando o original era sem perda) ou JPEG, gravados pelo Qt deste
+    processo. 0.6.4: a cópia passa a ser a única guardada de uma imagem nova, então um print de tela em PNG
+    continua PNG (sem os borrões do JPEG nas letras)."""
     fmt = QImage.Format.Format_RGBA8888 if alpha else QImage.Format.Format_RGB888
     img = QImage(pixels, w, h, w * (4 if alpha else 3), fmt).copy()
     # 0.6.4: a cópia higienizada só serve para mostrar e exportar, que nunca pedem mais que 4096 pixels
@@ -57,7 +67,7 @@ def encode_image(w: int, h: int, alpha: bool, pixels) -> tuple[bytes, str]:
     ba = QByteArray()
     buf = QBuffer(ba)
     buf.open(QIODevice.OpenModeFlag.WriteOnly)
-    if alpha:
+    if alpha or keep_lossless:
         ok, ext = img.save(buf, "PNG"), ".png"
     else:
         ok, ext = img.save(buf, "JPG", 92), ".jpg"
@@ -211,8 +221,9 @@ class Cleaner(QObject):
             if f.size > MAX_IMAGE_BYTES:
                 return Result(digest, "failed", detail="arquivo grande demais")
             data = f.read_all()
+        keep = lossless(data)
         w, h, alpha, pixels = reader.clean_image(data)
-        data, ext = encode_image(w, h, alpha, pixels)
+        data, ext = encode_image(w, h, alpha, pixels, keep_lossless=keep)
         clean = self.store.import_bytes(data, ext)
         return Result(digest, "ok", clean, extra={"size": (w, h)})
 
