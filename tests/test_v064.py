@@ -157,3 +157,43 @@ def test_imported_fonts_are_kept_and_loaded_again(qapp, tmp_path):
 def core_fonts():
     import core
     return iter(sorted(core.asset_path("fonts").glob("*.ttf")))
+
+
+def test_search_snippet_is_quick_on_long_documents(tmp_path):
+    """0.6.4: o trecho dos resultados sai só para os documentos mostrados e sem reler o documento todo (o
+    snippet() do FTS5 levava ~90 ms por resultado num documento de 100 páginas)."""
+    import time
+    import model
+    from store import Store
+    st = Store(tmp_path / "d")
+    words = "contrato cláusula parte locatário locador prazo multa rescisão aluguel imóvel garantia fiador".split()
+    body = " ".join(words[i % len(words)] for i in range(30000)) + " Indenização por danos morais."
+    doc = model.new_document("Contrato longo")
+    doc["story"] = {"html": f"<p>{body}</p>", "text": body}
+    doc = st.create(doc)
+    other = model.new_document("Outro")
+    other["story"] = {"html": "<p>Nada a ver aqui; só a indenizacao combinada.</p>", "text": "Nada a ver aqui; só a indenizacao combinada."}
+    st.create(other)
+    t = time.perf_counter()
+    hits = st.search("indenizacao")
+    took = time.perf_counter() - t
+    assert {h.doc_id for h in hits} == {doc["id"], other["id"]}
+    long_hit = next(h for h in hits if h.doc_id == doc["id"])
+    assert "[[Indenização]]" in long_hit.snippet and long_hit.snippet.startswith("…")
+    assert "[[indenizacao]]" in next(h for h in hits if h.doc_id == other["id"]).snippet
+    assert took < 0.05, took
+    any_hits = st.search_any("qual a indenização combinada?")
+    assert any("[[" in h.snippet for h in any_hits)
+    st.close()
+
+
+def test_clean_copy_of_huge_photos_is_capped(qapp):
+    """0.6.4: a cópia higienizada de uma foto enorme fica com no máximo 4096 pixels no lado maior."""
+    from PySide6.QtGui import QImage
+    import cleaner
+    w, h = 6000, 3000
+    data, ext = cleaner.encode_image(w, h, False, bytes(w * h * 3))
+    img = QImage.fromData(data)
+    assert ext == ".jpg" and (img.width(), img.height()) == (4096, 2048)
+    data, ext = cleaner.encode_image(800, 600, True, bytes(800 * 600 * 4))
+    assert ext == ".png" and QImage.fromData(data).width() == 800

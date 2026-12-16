@@ -701,19 +701,28 @@ class Store:
         query = self.fts_query(text)
         if not query:
             return []
+        # 0.6.4: o trecho de cada resultado sai depois, só para os documentos mostrados. O snippet() do FTS5 relê
+        # a coluna inteira de cada linha encontrada: num documento de 100 páginas levava ~90 ms por linha.
         rows = self.db.execute(
-            """SELECT s.doc_id, s.part, snippet(search, -1, '[[', ']]', '…', 14) AS snip, pt(d.title,'documents','title',d.id) AS title, d.kind, d.folder_id
+            """SELECT s.rowid AS row, s.doc_id, s.part, pt(d.title,'documents','title',d.id) AS title, d.kind, d.folder_id
                FROM search s JOIN documents d ON d.id = s.doc_id
                WHERE search MATCH ? AND d.trashed_at IS NULL ORDER BY rank LIMIT ?""",
             (query, limit * 4)).fetchall()
         hits: dict[str, SearchHit] = {}
+        first_row: dict[str, int] = {}
         for r in rows:
             hit = hits.get(r["doc_id"])
             if hit:
                 hit.count += 1
                 continue
-            hits[r["doc_id"]] = SearchHit(r["doc_id"], r["title"], r["kind"], r["part"], r["snip"], 1, r["folder_id"])
-        return list(hits.values())[:limit]
+            if len(hits) >= limit:
+                continue
+            hits[r["doc_id"]] = SearchHit(r["doc_id"], r["title"], r["kind"], r["part"], "", 1, r["folder_id"])
+            first_row[r["doc_id"]] = r["row"]
+        words = re.findall(r"\w+", text, flags=re.UNICODE)
+        for doc_id, hit in hits.items():
+            hit.snippet = self._snippet(first_row[doc_id], words)
+        return list(hits.values())
 
     STOPWORDS = set("""a o as os um uma uns umas de do da dos das em no na nos nas por para pra com sem que qual quais
         quando onde como e ou mas se meu minha meus minhas seu sua seus suas é foi ser estar tem ter há isso isto
@@ -726,10 +735,47 @@ class Store:
             return []
         query = " OR ".join(f'"{w}"*' for w in words)
         rows = self.db.execute(
-            """SELECT s.doc_id, s.part, snippet(search, -1, '[[', ']]', '…', 14) AS snip, pt(d.title,'documents','title',d.id) AS title, d.kind, d.folder_id
+            """SELECT s.rowid AS row, s.doc_id, s.part, pt(d.title,'documents','title',d.id) AS title, d.kind, d.folder_id
                FROM search s JOIN documents d ON d.id = s.doc_id
                WHERE search MATCH ? AND d.trashed_at IS NULL ORDER BY rank LIMIT ?""", (query, limit)).fetchall()
-        return [SearchHit(r["doc_id"], r["title"], r["kind"], r["part"], r["snip"], 1, r["folder_id"]) for r in rows]
+        return [SearchHit(r["doc_id"], r["title"], r["kind"], r["part"], self._snippet(r["row"], words), 1, r["folder_id"])
+                for r in rows]
+
+    # Letras com e sem acento, para achar "indenizacao" em "indenização" (o índice ignora acentos).
+    _FOLD = {"a": "aáàâãäå", "e": "eéèêë", "i": "iíìîï", "o": "oóòôõö", "u": "uúùûü", "c": "cç", "n": "nñ", "y": "yýÿ"}
+
+    @classmethod
+    def _word_pattern(cls, word: str) -> str:
+        import unicodedata
+        plain = "".join(ch for ch in unicodedata.normalize("NFD", word.casefold()) if not unicodedata.combining(ch))
+        return "".join(f"[{cls._FOLD[ch]}]" if ch in cls._FOLD else re.escape(ch) for ch in plain)
+
+    def _snippet(self, row: int, words: list[str], tokens: int = 14) -> str:
+        """Como o snippet(..., '[[', ']]', '…', 14) do FTS5: umas 14 palavras em volta da primeira palavra
+        procurada, com as encontradas entre [[ ]]. Procura no título e no texto daquela linha do índice."""
+        r = self.db.execute("SELECT title, body FROM search WHERE rowid=?", (row,)).fetchone()
+        if r is None or not words:
+            return ""
+        pats = [self._word_pattern(w) for w in words if w]
+        find = re.compile(r"(?<!\w)(?:" + "|".join(pats) + r")\w*", re.IGNORECASE | re.UNICODE)
+        for text in (r["body"] or "", r["title"] or ""):
+            m = find.search(text)
+            if not m:
+                continue
+            # A janela: algumas palavras antes da primeira encontrada, o resto depois.
+            spans = [(w.start(), w.end()) for w in re.finditer(r"\w+", text[max(0, m.start() - 400):m.start() + 1200])]
+            base = max(0, m.start() - 400)
+            spans = [(a + base, b + base) for a, b in spans]
+            at = next((i for i, (a, _b) in enumerate(spans) if a >= m.start()), 0)
+            lo = max(0, at - 3)
+            hi = min(len(spans), lo + tokens)
+            start, end = spans[lo][0], spans[hi - 1][1]
+            piece = text[start:end]
+            piece = find.sub(lambda x: "[[" + x.group(0) + "]]", piece)
+            piece = " ".join(piece.split())
+            return ("…" if start > 0 else "") + piece + ("…" if end < len(text) else "")
+        text = " ".join((r["body"] or r["title"] or "").split()[:tokens])
+        return text
 
     def cited_by(self, doc_id: str) -> list[NoteInfo]:
         rows = self.db.execute(

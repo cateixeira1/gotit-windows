@@ -44,6 +44,8 @@ a = Analysis(
         "tkinter", "matplotlib", "IPython", "pytest", "torch", "tensorflow",
         "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQml", "PySide6.QtQuick",
         "PySide6.Qt3DCore", "PySide6.QtCharts", "PySide6.QtDataVisualization",
+        # 0.6.4: acelerador de downloads do Hugging Face (9 MB). Os modelos vêm pelo próprio models.py.
+        "hf_xet",
     ],
     noarchive=False,
 )
@@ -58,7 +60,15 @@ def _drop_data(entry):
 
 
 a.datas = [d for d in a.datas if not _drop_data(d)]
-a.binaries = [b for b in a.binaries if os.path.basename(b[0]).lower() != "opengl32sw.dll"]
+# 0.6.4 (conferência de espaço): o teclado virtual do próprio Qt (não é o teclado de toque do Windows) era o
+# único motivo para o Qt Quick, o QML e o OpenGL do Qt virem junto (~16 MB); o plug-in de tela Direct2D e o
+# de toque por rede (TUIO) também não são usados. Conferido com a tabela de importações das DLLs do PySide6 6.12.
+_DROP_BINARIES = {
+    "opengl32sw.dll", "qtvirtualkeyboardplugin.dll", "qt6virtualkeyboard.dll", "qt6quick.dll", "qt6qml.dll",
+    "qt6qmlmodels.dll", "qt6qmlmeta.dll", "qt6qmlworkerscript.dll", "qt6opengl.dll", "qdirect2d.dll",
+    "qtuiotouchplugin.dll",
+}
+a.binaries = [b for b in a.binaries if os.path.basename(b[0]).lower() not in _DROP_BINARIES]
 
 pyz = PYZ(a.pure)
 

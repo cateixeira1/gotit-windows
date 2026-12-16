@@ -42,10 +42,18 @@ def kind_of(path: Path | None) -> str | None:
             else "audio" if ext in AUDIO_EXT else None)
 
 
+CLEAN_MAX_SIDE = 4096
+
+
 def encode_image(w: int, h: int, alpha: bool, pixels) -> tuple[bytes, str]:
     """Pixels crus → PNG (com transparência) ou JPEG, gravados pelo Qt deste processo."""
     fmt = QImage.Format.Format_RGBA8888 if alpha else QImage.Format.Format_RGB888
     img = QImage(pixels, w, h, w * (4 if alpha else 3), fmt).copy()
+    # 0.6.4: a cópia higienizada só serve para mostrar e exportar, que nunca pedem mais que 4096 pixels
+    # (assets.image). Fotos de 48 a 200 megapixels ocupavam várias vezes isso; o original fica como estava.
+    if max(w, h) > CLEAN_MAX_SIDE:
+        img = img.scaled(CLEAN_MAX_SIDE, CLEAN_MAX_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
     ba = QByteArray()
     buf = QBuffer(ba)
     buf.open(QIODevice.OpenModeFlag.WriteOnly)
