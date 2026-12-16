@@ -64,6 +64,21 @@ $p = Start-Process -FilePath "dist\GotIt\GotIt.exe" -ArgumentList "--self-test",
 if (Test-Path $report) { Get-Content $report | Write-Host }
 if ($p.ExitCode -ne 0) { Fail "O pacote não passou na conferência (veja acima)." }
 
+if ($CI) {
+    # Para a conferência de espaço: o tamanho do pacote e os 60 maiores arquivos.
+    $files = Get-ChildItem "dist\GotIt" -Recurse -File
+    $total = ($files | Measure-Object Length -Sum).Sum
+    Write-Host ("Pacote: {0:N1} MB em {1} arquivos" -f ($total / 1MB), $files.Count)
+    $files | Sort-Object Length -Descending | Select-Object -First 60 |
+        ForEach-Object { Write-Host ("{0,8:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring((Resolve-Path "dist\GotIt").Path.Length + 1)) }
+    # Por pasta de primeiro nível dentro de _internal.
+    $internal = (Resolve-Path "dist\GotIt\_internal").Path
+    Get-ChildItem $internal -Directory | ForEach-Object {
+        $sum = (Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum
+        [pscustomobject]@{ MB = [math]::Round($sum / 1MB, 1); Pasta = $_.Name }
+    } | Sort-Object MB -Descending | Select-Object -First 25 | Format-Table -AutoSize | Out-String | Write-Host
+}
+
 Step "Gerando o instalador"
 function Find-ISCC {
     $cands = @(
