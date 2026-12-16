@@ -39,7 +39,7 @@ JSON (UTF-8, no máximo 1 MiB), na pasta de dados, ao lado de `gotit.sqlite`:
   um parâmetro invalida o embrulho.
 - `check` = os 16 primeiros bytes da chave derivada `controle`. Um embrulho que abre mas não confere com
   `check` é tratado como arquivo danificado.
-- Parâmetros do Argon2id aceitos ao abrir: 8 MiB a 4 GiB, 1 a 64 passadas, 1 a 64 vias. Fora disso, o
+- Parâmetros do Argon2id aceitos ao abrir: 8 MiB a 1 GiB (era 4 GiB até a 0.6.4: um iPhone não tem essa memória), 1 a 64 passadas, 1 a 64 vias. Fora disso, o
   arquivo é recusado (evita que um arquivo alterado trave o computador).
 - Mudar a senha refaz só o embrulho `password`; nova chave de recuperação refaz só `recovery`. As notas não
   são recifradas.

@@ -253,7 +253,7 @@ class Vault:
             params = {k: int(e[k]) for k in ("memory_kib", "iterations", "lanes")}
         except (KeyError, TypeError, ValueError):
             raise VaultDamaged() from None
-        if e.get("kdf") != "argon2id" or not (8 * 1024 <= params["memory_kib"] <= 4 * 1024 * 1024) \
+        if e.get("kdf") != "argon2id" or not (8 * 1024 <= params["memory_kib"] <= 1024 * 1024) \
                 or not 1 <= params["iterations"] <= 64 or not 1 <= params["lanes"] <= 64:
             raise VaultDamaged()
         return params

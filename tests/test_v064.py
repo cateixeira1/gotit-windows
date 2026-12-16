@@ -255,3 +255,16 @@ def test_media_cleaned_after_leaving_the_document_is_swapped_there(window, qapp,
     clean = store.clean_digest(original)
     assert wait_for(qapp, lambda: [b for b in store.load(first)["blocks"] if b.get("asset") == clean], 30)
     assert not [b for b in store.load(first)["blocks"] if b.get("asset") == original]
+
+
+def test_vault_refuses_argon2_memory_above_one_gib(tmp_path):
+    """Auditoria de 16/12/2026: um arquivo de chaves alterado não pede mais de 1 GiB ao Argon2id (o iPhone não
+    tem essa memória; o Windows também recusa, para os dois lerem o mesmo arquivo)."""
+    import json
+    import vault as vault_mod
+    v, _ = vault_mod.Vault.create(tmp_path, "senha-de-teste-forte-9", params={"memory_kib": 8 * 1024, "iterations": 1, "lanes": 1})
+    data = json.loads(v.keyfile.read_text())
+    data["password"]["memory_kib"] = 2 * 1024 * 1024
+    v.keyfile.write_text(json.dumps(data))
+    with pytest.raises(vault_mod.VaultDamaged):
+        vault_mod.Vault.load(v.keyfile).password_params()

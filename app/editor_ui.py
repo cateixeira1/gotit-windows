@@ -3,6 +3,8 @@ painel de páginas (à esquerda) e os botões redondos da caneta e do assistente
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout,
@@ -727,7 +729,17 @@ class ToolsPanel(QScrollArea):
         before = ed.doc.get("canvas", {}).get("handwritingFont") if getattr(ed, "doc", None) else None
         paths, _ = QFileDialog.getOpenFileNames(self, "Importar fonte", "", "Fontes (*.ttf *.otf)")
         chosen = None
+        import winzone
         for path in paths:
+            # Auditoria de 16/12/2026: a fonte é lida pelo Windows e pelo Qt neste processo (não há leitor
+            # isolado para fontes, como em qualquer programa). Uma baixada da internet pede confirmação.
+            if winzone.zone_id(winzone.read_zone(path)) >= 3:
+                ask = QMessageBox.question(
+                    self, "Importar fonte",
+                    f"“{Path(path).name}” foi baixada da internet. Fontes são lidas pelo Windows fora do leitor "
+                    "isolado do Got It!: importe só fontes de sites confiáveis.\n\nImportar mesmo assim?")
+                if ask != QMessageBox.StandardButton.Yes:
+                    continue
             try:
                 families = theme.import_font(path, ed.window.store.data_dir)
                 chosen = chosen or families[0]
