@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sys
+from pathlib import Path
 
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
 
@@ -48,6 +50,67 @@ def register_fonts() -> list[str]:
     return _registered
 
 
+# 0.6.4 (como no iPhone): fontes importadas pela pessoa (.ttf, .otf), guardadas em <dados>/fontes e carregadas
+# em toda abertura. Valem para a escrita à mão que vira texto e para o texto.
+FONT_EXTENSIONS = (".ttf", ".otf")
+MAX_FONT_BYTES = 20 * 1024 * 1024
+_user_families: list[str] = []
+
+
+def user_fonts_dir(data_dir) -> Path:
+    return Path(data_dir) / "fontes"
+
+
+def user_families() -> list[str]:
+    return list(_user_families)
+
+
+def _add_font_data(data: bytes) -> list[str]:
+    fid = QFontDatabase.addApplicationFontFromData(data)
+    if fid < 0:
+        return []
+    families = QFontDatabase.applicationFontFamilies(fid)
+    _user_families.extend(f for f in families if f not in _user_families)
+    return families
+
+
+def register_user_fonts(data_dir) -> list[str]:
+    """Fontes importadas antes (chamada ao abrir a janela)."""
+    folder = user_fonts_dir(data_dir)
+    if not folder.is_dir():
+        return []
+    out = []
+    for path in sorted(folder.iterdir()):
+        try:
+            if path.suffix.lower() in FONT_EXTENSIONS and path.is_file() and path.stat().st_size <= MAX_FONT_BYTES:
+                out += _add_font_data(path.read_bytes())
+        except OSError:
+            continue
+    return out
+
+
+def import_font(path, data_dir) -> list[str]:
+    """Copia uma fonte para a pasta de dados e a carrega. Devolve as famílias (ValueError se não for fonte)."""
+    import hashlib
+    path = Path(path)
+    if path.suffix.lower() not in FONT_EXTENSIONS:
+        raise ValueError(f"“{path.name}” não é uma fonte .ttf ou .otf.")
+    if path.stat().st_size > MAX_FONT_BYTES:
+        raise ValueError(f"“{path.name}” é grande demais para uma fonte (até 20 MB).")
+    data = path.read_bytes()
+    families = _add_font_data(data)
+    if not families:
+        raise ValueError(f"“{path.name}” não é uma fonte que o Windows consiga usar.")
+    folder = user_fonts_dir(data_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / (hashlib.sha256(data).hexdigest()[:24] + path.suffix.lower())
+    if not dest.exists():
+        tmp = dest.with_name(dest.name + ".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, dest)
+    return families
+
+
 def ui_font(size: float = 9.5, bold: bool = False) -> QFont:
     f = QFont(UI_FONT)
     f.setPointSizeF(size)
@@ -83,6 +146,7 @@ def text_families() -> list[str]:
     if base not in out:
         out.insert(0, base)
     out += [f for f in HANDWRITING_FONTS if f in families and f not in out]
+    out += [f for f in _user_families if f not in out]
     return out
 
 

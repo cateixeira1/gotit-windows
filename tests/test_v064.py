@@ -96,3 +96,64 @@ def test_merge_keeps_cloud_keys_and_latest_pairing():
     local.partners[0]["paired"] = 20
     m = nuvem.merge_identities(cloud, local)
     assert m.kx_private == cloud.kx_private and len(m.partners) == 1 and m.partners[0]["paired"] == 20
+
+
+def _video(path, w=1920, h=1080, frames=12):
+    import av
+    import numpy as np
+    with av.open(str(path), "w") as out:
+        s = out.add_stream("libx264", rate=12)
+        s.width, s.height, s.pix_fmt = w, h, "yuv420p"
+        s.options = {"crf": "10"}
+        rng = np.random.default_rng(1)
+        for i in range(frames):
+            img = rng.integers(0, 255, (h, w, 3), dtype=np.uint8)
+            for p in s.encode(av.VideoFrame.from_ndarray(img, format="rgb24")):
+                out.mux(p)
+        for p in s.encode(None):
+            out.mux(p)
+
+
+def test_reduce_video_caps_the_side_and_quality(tmp_path):
+    """Reduzir vídeo (como no iPhone): a reconversão do leitor isolado aceita lado maior e CRF, dentro de limites."""
+    import av
+    import sandbox_worker
+
+    class St:
+        def emit(self, _):
+            pass
+    src = tmp_path / "grande.mp4"
+    _video(src)
+    for side, want in ((1280, (1280, 720)), (99999, (1920, 1080)), (10, (320, 180))):
+        dst = tmp_path / f"r{side}.mp4"
+        info, _ = sandbox_worker._media_clean(St(), av, str(src), str(dst), {"kind": "video", "max_side": side, "crf": 28})
+        assert info["video"]
+        with av.open(str(dst)) as c:
+            v = c.streams.video[0]
+            assert (v.width, v.height) == want
+    big = tmp_path / "r99999.mp4"
+    small = tmp_path / "r1280.mp4"
+    assert small.stat().st_size < big.stat().st_size
+
+
+def test_imported_fonts_are_kept_and_loaded_again(qapp, tmp_path):
+    import theme
+    font = next(core_fonts())
+    fams = theme.import_font(font, tmp_path)
+    assert fams and fams[0] in theme.text_families()
+    kept = list(theme.user_fonts_dir(tmp_path).iterdir())
+    assert len(kept) == 1 and kept[0].suffix == ".ttf"
+    theme.import_font(font, tmp_path)                       # a mesma fonte não duplica
+    assert len(list(theme.user_fonts_dir(tmp_path).iterdir())) == 1
+    assert theme.register_user_fonts(tmp_path)
+    bad = tmp_path / "nao-e-fonte.ttf"
+    bad.write_bytes(b"isto nao e uma fonte")
+    with pytest.raises(ValueError):
+        theme.import_font(bad, tmp_path)
+    with pytest.raises(ValueError):
+        theme.import_font(tmp_path / "x.txt", tmp_path)
+
+
+def core_fonts():
+    import core
+    return iter(sorted(core.asset_path("fonts").glob("*.ttf")))

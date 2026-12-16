@@ -1280,6 +1280,9 @@ class VideoItem(BlockItem):
         if self.canvas.editor is not None:
             self.canvas.editor.open_video(self)
 
+    def menu_actions(self, menu, editor):
+        editor.video_menu(self, menu)
+
     def search_text(self):
         return self.data_state.get("caption") or ""
 

@@ -94,6 +94,8 @@ class MainWindow(QMainWindow):
         self.sidebar = Sidebar(self)
         self.stack = QStackedWidget()
         self.empty = EmptyState(self)
+        import theme
+        theme.register_user_fonts(self.store.data_dir)   # 0.6.4: fontes importadas (Importar fonte…)
         self.editor = Editor(self)
         self.stack.addWidget(self.empty)
         self.stack.addWidget(self.editor)

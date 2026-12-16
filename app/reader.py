@@ -163,13 +163,15 @@ def media_info(path, frame: bool = True, ext: str | None = None) -> dict:
     return info
 
 
-def media_clean(path, kind: str, store, on_progress=None, ext: str | None = None) -> tuple[str, float]:
+def media_clean(path, kind: str, store, on_progress=None, ext: str | None = None,
+                max_side: int | None = None, crf: int | None = None) -> tuple[str, float]:
     """Reconverte o áudio ou vídeo no leitor isolado e guarda a cópia nova na biblioteca (cifrada, com o cofre),
     lida direto da troca cifrada. Devolve (SHA-256 da cópia nova, duração)."""
     w = sandbox.worker("batch")
     with sandbox.serialized(w):
         with _Exchange(path, w, ext) as ex:
-            head, _ = w.call("media_clean", ex.args(out=ex.out, kind=kind),
+            extra = {k: v for k, v in (("max_side", max_side), ("crf", crf)) if v is not None}
+            head, _ = w.call("media_clean", ex.args(out=ex.out, kind=kind, **extra),
                              timeout=MEDIA_CLEAN_TIMEOUT, on_progress=on_progress)
             duration = _num(head.get("duration", 0), 0, 1e7)
             produced = ex.dir / ex.out

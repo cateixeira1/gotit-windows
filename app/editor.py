@@ -87,6 +87,10 @@ def ink_groups(scene, pending: list[str]) -> list[tuple[list[str], list[str]]]:
     return groups
 
 
+# 0.6.4: "Reduzir vídeo" e Ajustes › Vídeos ao inserir (como no iPhone): título, lado maior, qualidade (CRF do H.264)
+VIDEO_IMPORT_KEY = "videoImportReduction"
+VIDEO_QUALITIES = {"high": ("Alta (até 1080p)", 1920, 26), "medium": ("Média (até 720p)", 1280, 28)}
+
 class ChronologyItem(QGraphicsItem):
     """Setas discretas da cronologia da Teia (pela data de criação das notas). É derivada:
     não é gravada e mover um cartão não muda a cronologia."""
@@ -1624,6 +1628,68 @@ class Editor(QWidget):
         digest = self._import_original(path)
         item = self._add("video", 320, 180, "Vídeo", at=at, asset=digest, caption=path.stem)
         self._media_metadata(item, digest)
+        quality = self.settings.value(VIDEO_IMPORT_KEY, "original")
+        if quality in VIDEO_QUALITIES:                 # Ajustes › Vídeos ao inserir (0.6.4)
+            self.reduce_video(item, quality, automatic=True)
+
+    def video_menu(self, item, m: QMenu) -> None:
+        sub = m.addMenu("Reduzir vídeo")
+        for key, (title, _side, _crf) in VIDEO_QUALITIES.items():
+            sub.addAction(title).triggered.connect(lambda _=False, k=key: self.reduce_video(item, k))
+
+    def reduce_video(self, item, quality: str, automatic: bool = False) -> None:
+        """0.6.4, como no iPhone: uma cópia menor do vídeo (H.264 até 1080p ou 720p) passa a ser o vídeo do documento.
+        O original deixa de ser usado (some na limpeza de mídias sem uso; desfazer o traz de volta enquanto o histórico
+        o tiver). Se a cópia não economizar ao menos 10 %, nada muda."""
+        import threading
+        import reader
+        from PySide6.QtWidgets import QProgressDialog
+        digest = item.data_state.get("asset")
+        if not digest or self.store.asset_path(digest) is None:
+            return
+        _title, side, crf = VIDEO_QUALITIES[quality]
+        try:
+            with self.store.open_asset(digest) as f:
+                before = f.size
+        except Exception:  # noqa: BLE001
+            return
+        box = QProgressDialog("Reduzindo o vídeo…", "", 0, 100, self)
+        box.setCancelButton(None)
+        box.setWindowTitle("Reduzir vídeo")
+        box.setMinimumDuration(300)
+        state = {"progress": 0.0, "result": None, "error": None}
+
+        def work():
+            try:
+                def progress(done, total, _msg=None):
+                    if total:
+                        state["progress"] = done / total
+                source = reader.Asset(lambda: self.store.open_asset(digest))
+                state["result"] = reader.media_clean(source, "video", self.store, progress, ext=self.store.asset_ext(digest),
+                                                     max_side=side, crf=crf)
+            except Exception as exc:  # noqa: BLE001
+                state["error"] = exc
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        while t.is_alive():
+            box.setValue(int(state["progress"] * 100))
+            QApplication.processEvents()
+            t.join(0.05)
+        box.close()
+        if state["error"] is not None or state["result"] is None:
+            if not automatic:
+                QMessageBox.warning(self, "Reduzir vídeo", f"Não foi possível reduzir o vídeo ({state['error']}).")
+            return
+        new, _duration = state["result"]
+        with self.store.open_asset(new) as f:
+            after = f.size
+        if after >= before * 0.9:
+            if not automatic:
+                self.toast("O vídeo já é pequeno: a cópia reduzida não economizaria espaço.")
+            return
+        self.store.set_clean(new, "self")
+        self.set_block_field([item], "Reduzir vídeo", asset=new)
+        self.toast(f"Vídeo reduzido de {before / 1e6:.1f} MB para {after / 1e6:.1f} MB.")
 
     def insert_audio(self, path: Path, at=None, caption: str | None = None, own: bool = False) -> None:
         """`own`: gravação feita pelo próprio Got It! (não precisa ser reconvertida)."""
@@ -3047,6 +3113,7 @@ class Editor(QWidget):
                 m.addAction(icons.icon("word"), f"Salvar no arquivo do Word ({Path(src['path']).name}) (Ctrl+S)").triggered.connect(self.save_docx)
             m.addAction(icons.icon("word"), "Exportar como Word (.docx)…").triggered.connect(self.export_docx)
         m.addAction(icons.icon("print"), "Imprimir… (Ctrl+P)").triggered.connect(self.print_note)
+        m.addAction(icons.icon("export"), ("Exportar traços desta nota…" if model.words(self.doc).simple else "Exportar traços deste documento…")).triggered.connect(self.export_ink)
         m.addSeparator()
         m.addAction(icons.icon("link"), model.words(self.doc).g("Citado em…", "Citada em…")).triggered.connect(self.cited_by)
         if not web:
@@ -3116,6 +3183,35 @@ class Editor(QWidget):
         self.store.create(doc, folder_id=info.folder_id if info else None)
         self.window.refresh()
         self.openRequested.emit(new_id)
+
+    def export_ink(self) -> None:
+        """0.6.4, como no iPhone: os traços desenhados (pontos de cada traço, por página) num JSON, no mesmo formato
+        do Got It! para iPhone e iPad ("Exportar traços"). Serve para conferir o reconhecimento de formas e de escrita.
+        O Windows não guarda o tempo de cada ponto: vai 0."""
+        import json
+        import platform
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        self.save_now()
+        doc = self.scene.serialize()
+        pages = {p["id"]: i + 1 for i, p in enumerate(doc.get("pages") or [])}
+        strokes = []
+        for s in doc.get("strokes") or []:
+            pts = [[round(float(p[0]), 1), round(float(p[1]), 1), 0] for p in s.get("points") or [] if len(p) >= 2]
+            if pts:
+                strokes.append({"kind": "marca-texto" if s.get("tool") == "highlighter" else "tinta",
+                                "page": pages.get(s.get("pageID"), 1), "points": pts})
+        if not strokes:
+            QMessageBox.information(self, "Exportar traços", f"{model.words(self.doc).This} não tem traços desenhados.")
+            return
+        name = "".join(c if c.isalnum() else "-" for c in self.doc.get("title") or "documento").strip("-") or "documento"
+        path, _ = QFileDialog.getSaveFileName(self, "Exportar traços", str(Path.home() / f"GotIt-tracos-{name}.json"), "JSON (*.json)")
+        if not path:
+            return
+        import core
+        out = {"app": f"{core.APP_NAME} {core.APP_VERSION}", "device": f"{platform.machine()}, Windows {platform.version()}",
+               "exportedAt": model.now_iso(), "strokes": strokes}
+        Path(path).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+        self.toast(f"Traços exportados ({len(strokes)}).")
 
     def trash_note(self) -> None:
         doc_id = self.doc["id"]

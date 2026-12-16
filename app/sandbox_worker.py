@@ -296,12 +296,12 @@ def _even(x: float) -> int:
     return max(2, int(round(x / 2)) * 2)
 
 
-def _video_graph(stream, first, rot: int):
+def _video_graph(stream, first, rot: int, max_side: int = VIDEO_MAX_SIDE):
     import av.filter
     w, hh = first.width, first.height
     if rot in (90, 270):
         w, hh = hh, w
-    scale = min(1.0, VIDEO_MAX_SIDE / max(w, hh))
+    scale = min(1.0, max_side / max(w, hh))
     ow, oh = _even(w * scale), _even(hh * scale)
     g = av.filter.Graph()
     src = g.add_buffer(template=stream)
@@ -341,6 +341,12 @@ def op_media_clean(st, h, a, blobs):
 
 def _media_clean(st, av, src, dst, a):
     want_video = a.get("kind") == "video"
+    # 0.6.4 ("Reduzir vídeo", como no iPhone): lado maior e qualidade pedidos, dentro de limites
+    try:
+        max_side = min(VIDEO_MAX_SIDE, max(320, int(a.get("max_side") or VIDEO_MAX_SIDE)))
+        crf = str(min(32, max(18, int(a.get("crf") or 23))))
+    except (TypeError, ValueError):
+        max_side, crf = VIDEO_MAX_SIDE, "23"
     last = time.monotonic()
     with av.open(src) as inp:
         vin = next((s for s in inp.streams if s.type == "video"), None) if want_video else None
@@ -362,11 +368,11 @@ def _media_clean(st, av, src, dst, a):
                 for frame in packet.decode():
                     if packet.stream is vin:
                         if graph is None:
-                            graph, ow, oh = _video_graph(vin, frame, _rotation(frame))
+                            graph, ow, oh = _video_graph(vin, frame, _rotation(frame), max_side)
                             rate = vin.average_rate or vin.guessed_rate or 30
                             vout = out.add_stream("libx264", rate=rate)
                             vout.width, vout.height, vout.pix_fmt = ow, oh, "yuv420p"
-                            vout.options = {"crf": "23", "preset": "veryfast"}
+                            vout.options = {"crf": crf, "preset": "veryfast"}
                             vout.codec_context.time_base = vin.time_base
                         graph.push(frame)
                         while True:

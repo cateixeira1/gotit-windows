@@ -622,9 +622,8 @@ class ToolsPanel(QScrollArea):
         hf = QHBoxLayout()
         hf.addWidget(QLabel("Fonte"))
         self.hw_font = QComboBox()
-        for f in theme.HANDWRITING_FONTS + ["Fonte do texto"]:
-            self.hw_font.addItem(f)
-        self.hw_font.currentTextChanged.connect(ed.set_handwriting_font)
+        self._fill_hw_fonts()
+        self.hw_font.activated.connect(lambda i: self._hw_font_chosen(ed, i))
         hf.addWidget(self.hw_font, 1)
         lay.addLayout(hf)
         self.equations = QCheckBox("Resolver equações escritas à mão")
@@ -703,6 +702,41 @@ class ToolsPanel(QScrollArea):
             pg.append(t)
         grid(pg)
         lay.addStretch(1)
+
+    IMPORT_FONT = "Importar fonte (.ttf, .otf)…"
+
+    def _fill_hw_fonts(self, current: str | None = None) -> None:
+        """Fontes da escrita que vira texto: as que vêm com o app, as importadas e "Importar fonte…" (0.6.4)."""
+        box = self.hw_font
+        current = current or box.currentText()
+        box.blockSignals(True)
+        box.clear()
+        for f in theme.HANDWRITING_FONTS + [f for f in theme.user_families() if f not in theme.HANDWRITING_FONTS] + ["Fonte do texto"]:
+            box.addItem(f)
+        box.addItem(self.IMPORT_FONT)
+        if current and box.findText(current) >= 0 and current != self.IMPORT_FONT:
+            box.setCurrentText(current)
+        box.blockSignals(False)
+
+    def _hw_font_chosen(self, ed, index: int) -> None:
+        text = self.hw_font.itemText(index)
+        if text != self.IMPORT_FONT:
+            ed.set_handwriting_font(text)
+            return
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        before = ed.doc.get("canvas", {}).get("handwritingFont") if getattr(ed, "doc", None) else None
+        paths, _ = QFileDialog.getOpenFileNames(self, "Importar fonte", "", "Fontes (*.ttf *.otf)")
+        chosen = None
+        for path in paths:
+            try:
+                families = theme.import_font(path, ed.window.store.data_dir)
+                chosen = chosen or families[0]
+            except (ValueError, OSError) as exc:
+                QMessageBox.warning(self, "Importar fonte", str(exc))
+        self._fill_hw_fonts(chosen or before or "Caveat")
+        ed.bar.set_fonts(theme.text_families())
+        if chosen:
+            ed.set_handwriting_font(chosen)
 
     def show_tool(self, tool: str) -> None:
         for key, b in self.tool_buttons.items():

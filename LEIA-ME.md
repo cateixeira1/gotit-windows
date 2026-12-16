@@ -11,6 +11,16 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.6.4 (paridade com o iPhone e o iPad)
+- **Reduzir vídeo**: botão direito no vídeo › Reduzir vídeo (Alta, até 1080p; Média, até 720p). A cópia menor passa a
+  ser o vídeo do documento e ocupa bem menos espaço na biblioteca e na nuvem. Em Ajustes › Vídeos, dá para reduzir
+  todo vídeo ao inserir. Se a cópia não economizar ao menos 10 %, nada muda.
+- **Importar fonte (.ttf, .otf)**: em Ferramentas › Escrita vira texto › Fonte. A fonte fica guardada no Got It! e
+  aparece também na lista de fontes do texto.
+- **Exportar traços** (menu do documento): os traços desenhados num arquivo JSON, no mesmo formato do iPhone.
+- **Envios cifrados e nuvem**: com o cofre e a nuvem ligados, as conexões com o Prumo PDF passam a ir pela nuvem,
+  cifradas, para o iPhone e o iPad com o mesmo cofre usarem as mesmas chaves (o Prumo guarda uma conexão por cofre).
+
 ### Novidades da 0.6.3 (PDF com senha)
 - **Exportar como PDF com senha…** (menu do documento): o PDF só abre com a senha que você escolher, em qualquer
   leitor de PDF (Adobe, Edge, Chrome, iPhone). É a criptografia padrão de PDF com AES-256, a mesma do “Proteger com

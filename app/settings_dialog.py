@@ -62,6 +62,24 @@ class SettingsDialog(QDialog):
         f.addRow(hint)
         lay.addWidget(g)
 
+        g = QGroupBox("Vídeos")
+        f = QFormLayout(g)
+        import editor as editor_mod
+        self.video = QComboBox()
+        self.video.addItem("Original (sem reduzir)", "original")
+        for key, (title, _side, _crf) in editor_mod.VIDEO_QUALITIES.items():
+            self.video.addItem(title, key)
+        self.video.setCurrentIndex(max(0, self.video.findData(self.settings.value(editor_mod.VIDEO_IMPORT_KEY, "original"))))
+        self.video.currentIndexChanged.connect(
+            lambda: self.settings.setValue(editor_mod.VIDEO_IMPORT_KEY, self.video.currentData()))
+        f.addRow("Ao inserir", self.video)
+        hint = QLabel("Reduzido, o vídeo ocupa bem menos espaço (na biblioteca e na nuvem), com menos qualidade. "
+                      "Um vídeo já inserido pode ser reduzido depois pelo botão direito › Reduzir vídeo.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color: {theme.MUTED};")
+        f.addRow(hint)
+        lay.addWidget(g)
+
         g = QGroupBox("Biblioteca")
         v = QVBoxLayout(g)
         path = QLabel(str(window.store.data_dir))
