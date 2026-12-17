@@ -11,6 +11,11 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.6.5 (segurança)
+- **Desconectar o Prumo PDF vale para sempre, também pela nuvem.** A desconexão fica guardada (cifrada) no registro das
+  conexões. Antes, quem tivesse acesso à conta da nuvem podia repor uma cópia antiga desse registro e o Prumo
+  desconectado voltava a ser parceiro em todos os aparelhos. Conectar de novo, de propósito, continua funcionando.
+
 ### Novidades da 0.6.4 (paridade com o iPhone e o iPad)
 - **Reduzir vídeo**: botão direito no vídeo › Reduzir vídeo (Alta, até 1080p; Média, até 720p). A cópia menor passa a
   ser o vídeo do documento e ocupa bem menos espaço na biblioteca e na nuvem. Em Ajustes › Vídeos, dá para reduzir

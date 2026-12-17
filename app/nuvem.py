@@ -757,10 +757,11 @@ class Sync:
     def _sync_exchange(self) -> bool:
         """0.6.4: as chaves de troca (envios cifrados com o Prumo PDF) vão pela nuvem, seladas pelo cofre, como o
         arquivo de chaves. Os computadores e iPhones com o mesmo cofre usam a mesma identidade: o Prumo guarda um
-        parceiro por cofre, e duas identidades no mesmo cofre se derrubariam. Se as duas pontas têm chaves
-        diferentes, ficam as da nuvem (todas convergem para ela) e os parceiros se juntam; com as mesmas chaves,
-        vale a cópia gravada por último. Devolve True se a cópia
-        deste computador mudou."""
+        parceiro por cofre, e duas identidades no mesmo cofre se derrubariam. Ficam as chaves da nuvem (todas
+        convergem para ela) e os dois registros se juntam (envelope.Identity.merge). Desde a 0.6.5 (auditoria
+        A-6) não vale mais "a cópia gravada por último": cada desconexão fica no registro e vence o pareamento
+        mais antigo, então uma cópia antiga reposta na nuvem não reconecta um Prumo desconectado. Devolve True
+        se a cópia deste computador mudou."""
         import envelope
         v = self.store.vault
         local, cloud = self.store.data_dir / self.EXCHANGE_NAME, self.root / self.EXCHANGE_NAME
@@ -776,16 +777,6 @@ class Sync:
             theirs = envelope.Identity.from_bytes(v.open_blob(cb, "troca"))
         except Exception:  # noqa: BLE001 - registro danificado ou de outro cofre: fica como está
             return False
-        if mine is not None and (mine.kx_private, mine.sig_private) == (theirs.kx_private, theirs.sig_private):
-            # As mesmas chaves: vale a cópia gravada por último (conectar e desconectar aqui ou lá).
-            try:
-                if os.stat(local).st_mtime > os.stat(cloud).st_mtime:
-                    _write_atomic(cloud, lb)
-                    return False
-                _write_atomic(local, cb)
-            except OSError:
-                return False
-            return True
         merged = merge_identities(theirs, mine)
         changed_cloud = merged.to_bytes() != theirs.to_bytes()
         changed_local = mine is None or merged.to_bytes() != mine.to_bytes()
@@ -843,14 +834,6 @@ class Sync:
 
 
 def merge_identities(cloud, local):
-    """As chaves da nuvem; os parceiros dos dois lados (o mesmo cofre e app: o pareado por último)."""
+    """As chaves da nuvem; parceiros e desconexões dos dois lados (envelope.Identity.merge)."""
     import envelope
-    merged = envelope.Identity(cloud.kx_private, cloud.sig_private, [dict(p) for p in cloud.partners])
-    for p in (local.partners if local is not None else []):
-        mine = merged.partner(p["vault_id"], p["app"])
-        if mine is None or p.get("paired", 0) > mine.get("paired", 0):
-            merged.partners = [q for q in merged.partners if not (q["vault_id"] == p["vault_id"] and q["app"] == p["app"])]
-            merged.partners.append(dict(p))
-    merged.partners.sort(key=lambda p: (p.get("paired", 0), p["vault_id"], p["app"]))
-    merged.partners = merged.partners[-envelope.MAX_PARTNERS:]
-    return merged
+    return envelope.Identity.merge(cloud, local)
