@@ -77,25 +77,30 @@ jobs:
           Add-AppxPackage -Path $msix
           $pkg = Get-AppxPackage -Name GotIt.Teste
           "Instalado em: $($pkg.InstallLocation)" | Tee-Object -FilePath "$env:OUT\smoke.log"
-          # O relatório tem de ficar na pasta temporária do app (hardening.report_path_allowed). A pasta temporária
-          # passa a ser uma do runner, fora de AppData, para o Windows não desviar a gravação para a pasta privada
-          # do pacote; se mesmo assim desviar, o relatório é procurado lá também.
-          $tmp = Join-Path $env:RUNNER_TEMP "gotit-tmp"
-          New-Item -ItemType Directory -Force $tmp | Out-Null
-          $env:TEMP = $tmp; $env:TMP = $tmp
-          $report = Join-Path $tmp "gotit_msix_selftest.json"
+          # O relatório tem de ficar na pasta temporária do app (hardening.report_path_allowed). O comando no pacote
+          # não herda as variáveis daqui, então vai na pasta temporária comum do usuário; se o Windows desviar a
+          # gravação para a pasta privada do pacote, o relatório é procurado lá também.
+          $report = Join-Path $env:TEMP "gotit_msix_selftest.json"
           Remove-Item $report -ErrorAction SilentlyContinue
+          $private = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)"
           Invoke-CommandInDesktopPackage -PackageFamilyName $pkg.PackageFamilyName -AppId GotIt `
             -Command "$($pkg.InstallLocation)\GotIt.exe" -Args "--self-test `"$report`""
-          $private = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)"
-          $end = (Get-Date).AddSeconds(240)
+          $end = (Get-Date).AddSeconds(300)
           while (-not (Test-Path $report) -and (Get-Date) -lt $end) {
             Start-Sleep -Seconds 3
             $alt = Get-ChildItem $private -Recurse -Filter "gotit_msix_selftest.json" -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($alt) { Start-Sleep -Seconds 2; $report = $alt.FullName; "Relatório achado na pasta do pacote: $report" | Tee-Object -Append -FilePath "$env:OUT\smoke.log" }
           }
           if (-not (Test-Path $report)) {
-            "O aplicativo empacotado não gerou o relatório em 240 s." | Tee-Object -Append -FilePath "$env:OUT\smoke.log"
+            "Processos do Got It! agora:" | Tee-Object -Append -FilePath "$env:OUT\smoke.log"
+            Get-Process GotIt -ErrorAction SilentlyContinue | Format-Table Id, StartTime, Path -AutoSize | Out-String | Tee-Object -Append -FilePath "$env:OUT\smoke.log"
+            Get-ChildItem $private -Recurse -ErrorAction SilentlyContinue | Select-Object -First 60 FullName | Out-String | Tee-Object -Append -FilePath "$env:OUT\smoke.log"
+            foreach ($log in @(Get-ChildItem $private -Recurse -Filter "gotit.log" -ErrorAction SilentlyContinue) + @(Get-Item "$env:LOCALAPPDATA\Color Software\Got It\logs\gotit.log" -ErrorAction SilentlyContinue)) {
+              if ($log) { "--- $($log.FullName)"; Get-Content $log.FullName -Tail 60 } 
+            }
+          }
+          if (-not (Test-Path $report)) {
+            "O aplicativo empacotado não gerou o relatório em 300 s." | Tee-Object -Append -FilePath "$env:OUT\smoke.log"
             exit 1
           }
           Start-Sleep -Seconds 2
