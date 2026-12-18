@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "Got It!"
-APP_VERSION = "0.6.5"
+APP_VERSION = "1.0.0"
 APP_USER_MODEL_ID = "ColorSoftware.GotIt"
 ORG_NAME = "Color Software"
 SETTINGS_APP = "Got It"
@@ -47,3 +47,21 @@ def models_dir(data_dir: Path) -> Path:
     path = data_dir / "models"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def is_packaged() -> bool:
+    """
+    1.0.0: rodando como pacote MSIX (Microsoft Store)? Como no Prumo PDF: GetCurrentPackageFullName sem espaço
+    para a resposta devolve ERROR_INSUFFICIENT_BUFFER (122) num processo empacotado e APPMODEL_ERROR_NO_PACKAGE
+    (15700) nos outros.
+    """
+    import sys
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        size = wintypes.UINT(0)
+        return ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(size), None) == 122
+    except Exception:  # noqa: BLE001  (Windows antigo, sem a função)
+        return "\\windowsapps\\" in sys.executable.lower()

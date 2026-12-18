@@ -139,6 +139,8 @@ class CloudSync(QObject):
             text += " Sem o cofre, os documentos vão sem cifra: quem entrar na sua conta da nuvem consegue lê-los."
         if self.last.media_waiting:
             text += f" {self.last.media_waiting} mídia(s) ainda chegando pela nuvem."
+        if getattr(self.last, "waiting", 0):
+            text += f" {self.last.waiting} item(ns) ainda baixando da nuvem: entram na próxima rodada."
         if self.last.rejected:
             text += (f" {len(self.last.rejected)} item(ns) da nuvem recusados por não conferirem (formato, tamanho ou "
                      "cifra).")

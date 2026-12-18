@@ -1,0 +1,141 @@
+name: Windows - pacote MSIX (Microsoft Store)
+
+# 1.0.0, igual ao do Prumo PDF. Roda a cada push nas branches claude/loja-* e à mão (Actions > este workflow >
+# Run workflow). Gera o MSIX de teste, instala no runner, abre o aplicativo empacotado (autoconferência, com o
+# leitor isolado no AppContainer) e roda o App Certification Kit. Com a identidade do Partner Center (à mão, nos
+# campos abaixo, ou nas variáveis do repositório STORE_IDENTITY_NAME e STORE_PUBLISHER), gera também o pacote da
+# Store, sem assinatura. Nada daqui vai para a página de versões nem para a Store.
+
+on:
+  push:
+    branches: ["claude/loja-*"]
+  workflow_dispatch:
+    inputs:
+      identity_name:
+        description: "Identity Name do Partner Center (ex.: ColorSoftware.GotIt)"
+        required: false
+        default: ""
+      publisher:
+        description: "Publisher do Partner Center (CN=...)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-msix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: utf-8
+      OUT: ${{ github.workspace }}\msix-output
+      STORE_IDENTITY_NAME: ${{ inputs.identity_name || vars.STORE_IDENTITY_NAME }}
+      STORE_PUBLISHER: ${{ inputs.publisher || vars.STORE_PUBLISHER }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+        with:
+          persist-credentials: false            # nenhum passo daqui escreve no repositório
+
+      - name: Montar o aplicativo (PyInstaller, sem testes)
+        id: build
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:OUT" | Out-Null
+          & .\build\build.ps1 -CI
+          exit $LASTEXITCODE
+
+      - name: Gerar o pacote MSIX de teste
+        id: pack
+        shell: powershell
+        run: |
+          & .\build\msix.ps1 *>&1 | Tee-Object -FilePath "$env:OUT\msix.log"
+          exit $LASTEXITCODE
+
+      - name: Gerar o pacote da Store (sem assinatura, identidade do Partner Center)
+        id: store
+        if: always() && steps.pack.outcome == 'success' && env.STORE_IDENTITY_NAME != '' && env.STORE_PUBLISHER != ''
+        shell: powershell
+        run: |
+          & .\build\msix.ps1 -Store -IdentityName "$env:STORE_IDENTITY_NAME" `
+            -Publisher "$env:STORE_PUBLISHER" -PublisherDisplayName "Color Software" `
+            *>&1 | Tee-Object -FilePath "$env:OUT\msix-store.log"
+          exit $LASTEXITCODE
+
+      - name: Instalar e abrir o pacote
+        id: smoke
+        if: always() && steps.pack.outcome == 'success'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          Import-Certificate -FilePath dist\msix\GotIt_teste.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          $msix = (Get-ChildItem dist\msix\*_teste.msix | Select-Object -First 1).FullName
+          Add-AppxPackage -Path $msix
+          $pkg = Get-AppxPackage -Name GotIt.Teste
+          "Instalado em: $($pkg.InstallLocation)" | Tee-Object -FilePath "$env:OUT\smoke.log"
+          # O relatório tem de ficar na pasta temporária do app (hardening.report_path_allowed). A pasta temporária
+          # passa a ser uma do runner, fora de AppData, para o Windows não desviar a gravação para a pasta privada
+          # do pacote; se mesmo assim desviar, o relatório é procurado lá também.
+          $tmp = Join-Path $env:RUNNER_TEMP "gotit-tmp"
+          New-Item -ItemType Directory -Force $tmp | Out-Null
+          $env:TEMP = $tmp; $env:TMP = $tmp
+          $report = Join-Path $tmp "gotit_msix_selftest.json"
+          Remove-Item $report -ErrorAction SilentlyContinue
+          Invoke-CommandInDesktopPackage -PackageFamilyName $pkg.PackageFamilyName -AppId GotIt `
+            -Command "$($pkg.InstallLocation)\GotIt.exe" -Args "--self-test `"$report`""
+          $private = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)"
+          $end = (Get-Date).AddSeconds(240)
+          while (-not (Test-Path $report) -and (Get-Date) -lt $end) {
+            Start-Sleep -Seconds 3
+            $alt = Get-ChildItem $private -Recurse -Filter "gotit_msix_selftest.json" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($alt) { Start-Sleep -Seconds 2; $report = $alt.FullName; "Relatório achado na pasta do pacote: $report" | Tee-Object -Append -FilePath "$env:OUT\smoke.log" }
+          }
+          if (-not (Test-Path $report)) {
+            "O aplicativo empacotado não gerou o relatório em 240 s." | Tee-Object -Append -FilePath "$env:OUT\smoke.log"
+            exit 1
+          }
+          Start-Sleep -Seconds 2
+          Get-Content $report | Tee-Object -FilePath "$env:OUT\selftest.json"
+          $r = Get-Content $report -Raw | ConvertFrom-Json
+          $fail = @()
+          if (-not $r.ok) { $fail += "self-test não passou" }
+          if ($r.checks.packaged -ne $true) { $fail += "o processo não tem a identidade do pacote" }
+          if ($r.checks.sandbox.level -ne "appcontainer") { $fail += "leitor isolado fora do AppContainer ($($r.checks.sandbox.level))" }
+          if ($r.checks.sandbox.isolated -ne $true) { $fail += "leitor isolado sem isolamento" }
+          if ($fail) { "ERRO: $($fail -join '; ')" | Tee-Object -Append -FilePath "$env:OUT\smoke.log"; exit 1 }
+          "Pacote instalado e aberto: OK" | Tee-Object -Append -FilePath "$env:OUT\smoke.log"
+
+      - name: App Certification Kit (Store)
+        id: cert
+        if: always() && steps.pack.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 40
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          $msix = (Get-ChildItem dist\msix\*_teste.msix | Select-Object -First 1).FullName
+          & $kit reset
+          & $kit test -appxpackagepath $msix -reportoutputpath "$env:OUT\appcert-report.xml"
+          "appcert exit code: $LASTEXITCODE" | Tee-Object -FilePath "$env:OUT\appcert.log"
+          if (Test-Path "$env:OUT\appcert-report.xml") {
+            [xml]$x = Get-Content "$env:OUT\appcert-report.xml"
+            "Resultado geral: $($x.REPORT.OVERALL_RESULT)" | Tee-Object -Append -FilePath "$env:OUT\appcert.log"
+            $x.SelectNodes("//TEST[RESULT='FAIL']") | ForEach-Object { "FALHOU: $($_.NAME)" } | Tee-Object -Append -FilePath "$env:OUT\appcert.log"
+          }
+
+      - name: Guardar os resultados
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4   # v5.0.0
+        with:
+          name: msix-resultados
+          path: |
+            dist/msix/*.msix
+            dist/msix/*.cer
+            msix-output/**
+            build/work/msix_stage/AppxManifest.xml
+          if-no-files-found: warn

@@ -11,6 +11,19 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 1.0.0 (lançamento na Microsoft Store)
+- **Pacote MSIX para a Microsoft Store** (`build\msix.ps1`, workflow "Windows - pacote MSIX"), como o do Prumo PDF.
+  O workflow instala o pacote num Windows de verdade, abre o app empacotado (com o leitor isolado no AppContainer)
+  e roda o App Certification Kit. O pacote da Store sai sem assinatura, com a identidade do Partner Center.
+- **Nuvem entre o Windows e o iPhone/iPad, revisada antes do lançamento:**
+  - Arquivo da nuvem que o programa da nuvem ainda não baixou (ou que está em uso) não é mais sobrescrito pela
+    versão deste computador: fica para a próxima rodada, e aí vale a regra de sempre (o mais novo vence, a outra
+    versão vira cópia de conflito). Antes, a edição feita no outro aparelho podia se perder.
+  - Ao ligar o cofre numa nuvem que estava às claras, as fotos e mídias que outro aparelho mandou chegam antes de
+    saírem da nuvem. Antes, elas eram tiradas da nuvem sem chegar a este computador.
+  - Os arquivos "só na nuvem" do OneDrive e do iCloud para Windows (espaços reservados da nuvem do Windows) são
+    aceitos como arquivos comuns. Atalhos e pontos de montagem continuam recusados.
+
 ### Novidades da 0.6.5 (segurança)
 - **Desconectar o Prumo PDF vale para sempre, também pela nuvem.** A desconexão fica guardada (cifrada) no registro das
   conexões. Antes, quem tivesse acesso à conta da nuvem podia repor uma cópia antiga desse registro e o Prumo
