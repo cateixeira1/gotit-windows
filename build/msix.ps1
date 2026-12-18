@@ -40,6 +40,12 @@ $stage = Join-Path $Root "build\work\msix_stage"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Copy-Item -Recurse -Force "dist\GotIt\*" $stage
+# Um arquivo chamado [Content_Types].xml no conteúdo colide com o do próprio pacote (MSIX é um ZIP no formato OPC) e o
+# makeappx recusa o pacote (0x8007007b). O python-docx traz um assim na pasta de onde o default.docx foi montado;
+# em uso ele só lê o default.docx, então essa pasta fica fora do pacote.
+Remove-Item -Recurse -Force "$stage\_internal\docx\templates\default-docx-template" -ErrorAction SilentlyContinue
+$opc = Get-ChildItem $stage -Recurse -File -Filter "[[]Content_Types[]].xml" -ErrorAction SilentlyContinue
+if ($opc) { Fail "Arquivo com nome reservado do pacote: $($opc[0].FullName)" }
 New-Item -ItemType Directory -Force -Path "$stage\Assets" | Out-Null
 
 $py = Join-Path $Root ".venv\Scripts\python.exe"
