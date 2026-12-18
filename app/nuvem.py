@@ -441,6 +441,8 @@ class Sync:
         """(carimbo, dados ou None se apagado). ValueError se não conferir."""
         if not store_mod._plain_file(path) or path.stat().st_size > MAX_ITEM:
             raise ValueError("arquivo estranho ou grande demais")
+        if path.stat().st_size == 0:
+            raise OSError("arquivo vazio: ainda sendo gravado ou baixado pelo programa da nuvem")   # 1.0.0
         item = json.loads(path.read_bytes().decode("utf-8"))
         if not (isinstance(item, dict) and item.get("format") == ITEM_FORMAT and item.get("version") == VERSION
                 and item.get("kind") == kind and item.get("id") == item_id):

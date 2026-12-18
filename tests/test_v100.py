@@ -109,3 +109,20 @@ def test_cloud_placeholders_are_plain_files(monkeypatch, tmp_path):
                     (0xA0000003, False), (0xA000000C, False)):      # CLOUD, CLOUD_6, CLOUD_F, junção, link
         monkeypatch.setattr(store.os, "lstat", fake(tag))
         assert store._not_link(f) is ok, hex(tag)
+
+
+def test_empty_cloud_file_waits(lib, tmp_path):
+    """Arquivo vazio na nuvem (o programa da nuvem ainda está gravando ou baixando) não perde para a edição daqui."""
+    import nuvem
+    root = tmp_path / "OneDrive" / "Got It"
+    root.parent.mkdir()
+    a = lib("a")
+    n = _note(a, "Nota", "v1")
+    s = nuvem.Sync(a, root)
+    s.run()
+    item = root / nuvem.NOTES / f"{n['id']}.json"
+    item.write_bytes(b"")
+    _text(a, n["id"], "v2")
+    r = s.run()
+    assert r.sent == 0 and r.waiting == 1 and not r.rejected
+    assert item.read_bytes() == b""
