@@ -37,15 +37,22 @@ jobs:
         shell: powershell
         run: |
           New-Item -ItemType Directory -Force "$env:OUT" | Out-Null
-          & .\build\build.ps1 -CI *>&1 | Tee-Object -FilePath "$env:OUT\build.log"
-          exit $LASTEXITCODE
+          # transcrição em vez de "*>&1": o uv escreve no stderr e o PowerShell trataria isso como erro
+          Start-Transcript -Path "$env:OUT\build.log" | Out-Null
+          & .\build\build.ps1 -CI
+          $rc = $LASTEXITCODE
+          Stop-Transcript | Out-Null
+          exit $rc
 
       - name: Gerar o pacote MSIX de teste
         id: pack
         shell: powershell
         run: |
-          & .\build\msix.ps1 *>&1 | Tee-Object -FilePath "$env:OUT\msix.log"
-          exit $LASTEXITCODE
+          Start-Transcript -Path "$env:OUT\msix.log" | Out-Null
+          & .\build\msix.ps1
+          $rc = $LASTEXITCODE
+          Stop-Transcript | Out-Null
+          exit $rc
 
       - name: Instalar o pacote e conferir (self-test, nuvens, pasta de dados, desinstalar)
         id: smoke
