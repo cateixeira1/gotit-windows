@@ -27,9 +27,7 @@ for pkg in ("litert_lm", "faster_whisper", "ctranslate2", "av", "onnxruntime", "
 hiddenimports += collect_submodules("winrt")
 binaries += collect_dynamic_libs("pillow_heif")
 datas += collect_data_files("pypdfium2_raw") + collect_data_files("pypdfium2")
-# modelo em branco do python-docx (exportar para o Word). A pasta default-docx-template é o mesmo modelo
-# descompactado, que o python-docx não usa; ela tem um "[Content_Types].xml", nome reservado que o MSIX recusa.
-datas += [(src, dest) for src, dest in collect_data_files("docx") if "default-docx-template" not in dest]
+datas += collect_data_files("docx")          # modelo em branco do python-docx (exportar para o Word)
 # PDF com senha (0.6.3): o pikepdf traz o qpdf compilado (DLLs) junto do módulo.
 _d, _b, _h = collect_all("pikepdf")
 datas += _d
@@ -61,6 +59,10 @@ _QT_LANGS = ("_pt_br", "_pt", "_en", "_es", "_de", "_zh_cn")
 
 def _drop_data(entry):
     dest = entry[0].replace("\\", "/").lower()
+    # 0.7.0 (MSIX): a pasta default-docx-template é o modelo do python-docx descompactado, que ele não usa (usa o
+    # default.docx); ela tem um "[Content_Types].xml", nome reservado que o makeappx recusa (0x8007007b).
+    if "docx/templates/default-docx-template/" in dest:
+        return True
     if "pyside6/translations/" in dest and dest.endswith(".qm"):
         stem = os.path.basename(dest)[:-3]
         return not stem.endswith(_QT_LANGS)
