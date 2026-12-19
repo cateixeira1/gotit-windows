@@ -269,6 +269,12 @@ def _visit(qapp, lang, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
     import demo
     import items as items_mod
+    from PySide6.QtGui import QDesktopServices
+    import types
+    import nuvem_ui
+    # nada de abrir a loja, o navegador, arquivos ou programas de verdade (no Windows isso trava o teste)
+    monkeypatch.setattr(QDesktopServices, "openUrl", staticmethod(lambda *a, **k: True))
+    monkeypatch.setattr(nuvem_ui, "subprocess", types.SimpleNamespace(Popen=lambda *a, **k: None))
     _install_collectors(qapp)
     i18n.set_language(lang)
     i18n.install_qt_translator(qapp)
