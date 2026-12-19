@@ -145,7 +145,7 @@ def build(folder: Path, keep: bool = False) -> Path:
     a, b, c = model.new_id(), model.new_id(), model.new_id()
     grid["blocks"] = [
         {"id": a, "kind": "shape", "shape": "rectangle", "pageID": gp, "frame": {"x": 120, "y": 140, "width": 140, "height": 70},
-         "stroke": "#1F2933", "fill": "#FFF27A", "lineWidth": 2, "text": tr("Início"), "html": "", "z": 1},
+         "stroke": "#1F2933", "fill": "#FFF27A", "lineWidth": 2, "text": tr("Começo"), "html": "", "z": 1},
         {"id": b, "kind": "shape", "shape": "diamond", "pageID": gp, "frame": {"x": 330, "y": 130, "width": 140, "height": 90},
          "stroke": "#1F2933", "fill": "#A9DDF7", "lineWidth": 2, "text": tr("Decisão"), "html": "", "z": 2},
         {"id": c, "kind": "shape", "shape": "triangle", "pageID": gp, "frame": {"x": 340, "y": 300, "width": 120, "height": 100},

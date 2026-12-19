@@ -5,6 +5,7 @@ interrompido continua de onde parou. Depois de baixados, nada usa a internet."""
 from __future__ import annotations
 
 import hashlib
+import html
 import os
 import shutil
 import threading
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QProgr
 
 import core
 import theme
+from i18n import raw, tr, trf
 
 HF = "https://huggingface.co"
 
@@ -284,7 +286,7 @@ class ModelRow(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 8)
         top = QHBoxLayout()
-        title = QLabel(f"<b>{spec.title}</b> · {human(spec.size)}")
+        title = QLabel(raw(f"<b>{html.escape(tr(spec.title))}</b> · {human(spec.size)}"))
         self.status = QLabel()
         self.status.setStyleSheet(f"color: {theme.MUTED};")
         self.button = QPushButton()
@@ -363,8 +365,9 @@ class DownloadDialog(QDialog):
         self.setWindowTitle(spec.title)
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
-        text = QLabel(f"{why}<br><br>Para isso o Got It! baixa uma vez <b>{spec.title}</b> ({human(spec.size)}). "
-                      "Depois disso tudo roda neste computador, sem internet, e nada dos seus documentos sai daqui.")
+        text = QLabel(raw(trf("{}<br><br>Para isso o Got It! baixa uma vez <b>{}</b> ({}). Depois disso tudo roda neste "
+                              "computador, sem internet, e nada dos seus documentos sai daqui.",
+                              tr(why), html.escape(tr(spec.title)), human(spec.size))))
         text.setWordWrap(True)
         text.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(text)

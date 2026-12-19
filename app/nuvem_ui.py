@@ -288,7 +288,7 @@ def start(window, root: Path, parent) -> bool:
         box = QMessageBox(parent)
         box.setWindowTitle("Nuvem")
         box.setText("Sem o cofre, os documentos vão para a nuvem sem cifra.")
-        box.setInformativeText("Quem entrar na sua conta da nuvem (ou a própria empresa da nuvem) consegue ler as "
+        box.setInformativeText("Quem entrar na sua conta da nuvem (ou a própria empresa da nuvem) consegue ler os "
                                "documentos, as imagens, os PDFs, os áudios e os vídeos. Com o cofre, tudo vai cifrado e "
                                "só abre com a sua senha, também no outro computador.")
         box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)

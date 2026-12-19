@@ -488,7 +488,7 @@ def settings_group(dialog, lock: AppLock) -> QGroupBox:
                            "Senha para abrir o Got It!: desligada. Qualquer pessoa diante deste computador abre os documentos.")
             note.setText("Sem o cofre, os documentos ficam no disco sem cifra: quem tiver acesso à pasta da biblioteca (outro "
                          "programa da sua conta, ou o disco ligado em outro computador) consegue lê-los. Ligue o cofre "
-                         "para cifrá-las com a senha.")
+                         "para cifrá-los com a senha.")
         seal.setVisible(not sealed)
         recovery.setVisible(sealed)
         link.setVisible(sealed)

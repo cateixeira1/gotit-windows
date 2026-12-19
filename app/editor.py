@@ -90,6 +90,14 @@ def ink_groups(scene, pending: list[str]) -> list[tuple[list[str], list[str]]]:
 
 # 0.6.4: "Reduzir vídeo" e Ajustes › Vídeos ao inserir (como no iPhone): título, lado maior, qualidade (CRF do H.264)
 VIDEO_IMPORT_KEY = "videoImportReduction"
+def _undo_word(label: str) -> str:
+    """Nome da última ação no meio da frase ("Desfazer digitação"): traduzido e com inicial minúscula, menos em
+    alemão (substantivo com maiúscula) e em chinês."""
+    import i18n
+    t = tr(label)
+    return t if i18n.current() in ("de", "zh-CN") else t[:1].lower() + t[1:]
+
+
 VIDEO_QUALITIES = {"high": ("Alta (até 1080p)", 1920, 26), "medium": ("Média (até 720p)", 1280, 28)}
 
 class ChronologyItem(QGraphicsItem):
@@ -939,8 +947,10 @@ class Editor(QWidget):
     def _history_changed(self) -> None:
         self.bar.undo.setEnabled(self.history.can_undo())
         self.bar.redo.setEnabled(self.history.can_redo())
-        self.bar.undo.setToolTip(f"Desfazer {self.history.undo_label().lower()} (Ctrl+Z)" if self.history.can_undo() else "Desfazer (Ctrl+Z)")
-        self.bar.redo.setToolTip(f"Refazer {self.history.redo_label().lower()} (Ctrl+Y)" if self.history.can_redo() else "Refazer (Ctrl+Y)")
+        self.bar.undo.setToolTip(trf("Desfazer {} (Ctrl+Z)", _undo_word(self.history.undo_label()))
+                                 if self.history.can_undo() else "Desfazer (Ctrl+Z)")
+        self.bar.redo.setToolTip(trf("Refazer {} (Ctrl+Y)", _undo_word(self.history.redo_label()))
+                                 if self.history.can_redo() else "Refazer (Ctrl+Y)")
 
     def _shortcuts(self) -> None:
         def sc(keys, fn):
@@ -2190,7 +2200,7 @@ class Editor(QWidget):
         m.addAction(icons.icon("download"), "Salvar o áudio como…").triggered.connect(lambda: self.save_asset_as(item, "Salvar áudio", AUDIO_FILTER))
 
     def _caption(self, item, title: str = "Legenda") -> None:
-        text, ok = QInputDialog.getText(self, title, title + ":", text=item.data_state.get("caption") or "")
+        text, ok = QInputDialog.getText(self, title, tr(title) + ":", text=item.data_state.get("caption") or "")
         if ok:
             # legenda escrita pela pessoa aparece embaixo da imagem (o nome do arquivo, não)
             self.set_block_field([item], title, caption=text.strip(), showCaption=bool(text.strip()))
@@ -3369,8 +3379,8 @@ class Editor(QWidget):
                 try:
                     exchange_ui.send_pdf(self.window, self.export_pdf_bytes(), f"{title}.pdf")
                 except Exception as exc:  # noqa: BLE001 - mostra o erro em vez de fechar o app
-                    QMessageBox.warning(self, "Prumo PDF", model.words(self.doc).g(trf("Não foi possível mandar o documento ao Prumo PDF: {}", exc),
-                                                                                trf("Não foi possível mandar a nota ao Prumo PDF: {}", exc)))
+                    QMessageBox.warning(self, "Prumo PDF", model.words(self.doc).g(trf("Não foi possível mandar o documento ao Prumo PDF: {}", tr(str(exc))),
+                                                                                trf("Não foi possível mandar a nota ao Prumo PDF: {}", tr(str(exc)))))
                     return
                 self.toast(model.words(self.doc).g("Documento mandado ao Prumo PDF, cifrado para o cofre dele.",
                                                    "Nota mandada ao Prumo PDF, cifrada para o cofre dele."), 4500)

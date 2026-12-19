@@ -285,8 +285,9 @@ def _tr_filter(flt):
         return flt
     parts = []
     for part in flt.split(";;"):
+        whole = tr(part)                       # o catálogo tem o filtro inteiro ("Imagens (*.png …)")
         i = part.rfind(" (")
-        parts.append(tr(part[:i]) + part[i:] if i > 0 else tr(part))
+        parts.append(whole if whole != part or i <= 0 else tr(part[:i]) + part[i:])
     return ";;".join(parts)
 
 

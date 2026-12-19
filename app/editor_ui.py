@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGrid
                                QSlider, QToolButton, QVBoxLayout, QWidget, QWidgetAction, QWidgetItem)
 
 import icons
+from i18n import tr
 import model
 import theme
 import textfmt
@@ -534,7 +535,7 @@ class Tile(QToolButton):
         self.setIcon(icons.icon(icon, theme.INK, theme.ACCENT))
         self.setIconSize(QSize(24, 24))
         self.setText(title)                  # "\n" quebra o nome em duas linhas
-        plain = title.replace("\n", " ")
+        plain = tr(title).replace("\n", " ")
         self.setToolTip(plain)
         self.setAccessibleName(plain)
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
