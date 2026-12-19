@@ -1,0 +1,7 @@
+﻿commit=97c3db0bc41fe729440acd661c6c45459bb7d516
+build=cancelled
+test=skipped
+frozen=skipped
+screenshots=skipped
+ref=claude/idiomas-0.7.0
+done=2026-12-19T19:37:43+00:00
