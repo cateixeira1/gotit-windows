@@ -121,20 +121,15 @@ class Words:
     """Palavras da tela para o item aberto: "documento" (folha A4) ou "nota" (a antiga nota simples)."""
 
     def __init__(self, simple: bool):
+        from i18n import tr
         self.simple = simple
-        self.noun = "nota" if simple else "documento"
-        self.Noun = "Nota" if simple else "Documento"
-        self.the = "a nota" if simple else "o documento"
-        self.The = "A nota" if simple else "O documento"
-        self.this = "esta nota" if simple else "este documento"
-        self.This = "Esta nota" if simple else "Este documento"
-        self.in_ = "na nota" if simple else "no documento"
-        self.In = "Na nota" if simple else "No documento"
-        self.of = "da nota" if simple else "do documento"
-        self.in_a = "numa nota" if simple else "num documento"
+        # Nome usado como título ou nome de arquivo (vai no idioma da interface, 0.7.0). As frases sobre o item
+        # aberto são escolhidas inteiras com g() (antes havia pedaços como "o documento", "na nota").
+        self.Noun = tr("Nota") if simple else tr("Documento")
 
     def g(self, masc: str, fem: str) -> str:
-        """Concordância: a forma feminina quando o item é uma nota."""
+        """Concordância: a forma feminina quando o item é uma nota. Para a tradução (0.7.0), passe sempre
+        frases inteiras ("Duplicar o documento", "Duplicar a nota"), nunca pedaços para juntar."""
         return fem if self.simple else masc
 
 
@@ -259,10 +254,11 @@ def header_band_rect_y(doc: dict) -> tuple[tuple[float, float], tuple[float, flo
 
 
 def page_number_text(fmt: str, number: int, total: int) -> str:
+    from i18n import trf
     if fmt == "page":
-        return f"Página {number}"
+        return trf("Página {}", number)
     if fmt == "page_of":
-        return f"Página {number} de {total}"
+        return trf("Página {} de {}", number, total)
     if fmt == "dash":
         return f"– {number} –"
     if fmt == "slash":
@@ -271,13 +267,14 @@ def page_number_text(fmt: str, number: int, total: int) -> str:
 
 
 def generic_folder_name(existing: list[str]) -> str:
+    from i18n import all_translations, trf
     """"Pasta N": N = maior número já usado num nome genérico + 1 (sem preencher lacunas)."""
     highest = 0
     for name in existing:
         parts = name.strip().split()
-        if len(parts) == 2 and parts[0] == "Pasta" and parts[1].isdigit():
+        if len(parts) == 2 and parts[0] in all_translations("Pasta") and parts[1].isdigit():
             highest = max(highest, int(parts[1]))
-    return f"Pasta {highest + 1}"
+    return trf("Pasta {}", highest + 1)
 
 
 def blocks_on_page(doc: dict, page_id: str) -> list[dict]:

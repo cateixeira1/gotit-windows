@@ -44,26 +44,56 @@ def available() -> bool:
     return bool(recognizers())
 
 
+# Palavras que aparecem no nome do reconhecedor de cada idioma (o nome vem no idioma do Windows).
+_KEYS = {"pt": ("Portugu", "Brasil", "Brazil"),
+         "en": ("English", "Inglês", "Inglés", "Englisch", "英语", "英文"),
+         "es": ("Español", "Spanish", "Espanhol", "Spanisch", "西班牙"),
+         "de": ("Deutsch", "German", "Alemão", "Alemán", "德语"),
+         "zh-CN": ("中文", "Chinese", "Chinês", "Chino", "Chinesisch")}
+
+
 def preferred(names: list[str]) -> str | None:
-    for key in ("Portugu", "Brasil", "Brazil"):
-        for n in names:
-            if key.lower() in n.lower():
-                return n
+    """O reconhecedor do idioma da interface (0.7.0); senão o de português; senão o primeiro."""
+    import i18n
+    for lang in (i18n.current(), "pt"):
+        for key in _KEYS.get(lang, ()):
+            for n in names:
+                if key.lower() in n.lower():
+                    return n
     return names[0] if names else None
 
 
+def _matches_ui(name: str | None) -> bool:
+    import i18n
+    return any(k.lower() in (name or "").lower() for k in _KEYS.get(i18n.current(), ()))
+
+
 def status_text() -> str:
+    import i18n
+    from i18n import tr, trf
     names = recognizers()
     if names:
         best = preferred(names)
-        extra = "" if "portugu" in (best or "").lower() else (
-            " Para escrever em português, instale o manuscrito do Português (Brasil) em Configurações › Hora e idioma › "
-            "Idioma e região › Português (Brasil) › Opções de idioma.")
-        return f"Escrita à mão: usando “{best}”.{extra}"
+        if _matches_ui(best):
+            return trf("Escrita à mão: usando “{}”.", best)
+        if i18n.current() == "pt":
+            hint = ("Para escrever em português, instale o manuscrito do Português (Brasil) em Configurações › Hora e "
+                    "idioma › Idioma e região › Português (Brasil) › Opções de idioma.")
+        else:
+            hint = ("Para escrever no idioma do Got It!, instale o manuscrito desse idioma em Configurações › Hora e "
+                    "idioma › Idioma e região › (o idioma) › Opções de idioma.")
+        return trf("Escrita à mão: usando “{}”.", best) + " " + tr(hint)
     return explanation()
 
 
 def explanation() -> str:
+    import i18n
+    from i18n import tr
+    if i18n.current() != "pt":
+        return tr("A escrita à mão vira texto pelo reconhecimento de escrita do próprio Windows, que funciona sem "
+                  "internet. Este computador ainda não tem um reconhecedor instalado. Para instalar: Configurações › "
+                  "Hora e idioma › Idioma e região › (o idioma) › Opções de idioma › Manuscrito › Baixar. Depois, abra "
+                  "o Got It! de novo.")
     return ("A escrita à mão vira texto pelo reconhecimento de escrita do próprio Windows, que funciona sem internet. "
             "Este computador ainda não tem um reconhecedor instalado. Para instalar o de português: Configurações › "
             "Hora e idioma › Idioma e região › Português (Brasil) › Opções de idioma › Manuscrito › Baixar. "

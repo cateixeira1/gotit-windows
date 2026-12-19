@@ -9,7 +9,9 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dyn
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 APP = os.path.join(ROOT, "app")
 
-datas = [(os.path.join(ROOT, "assets"), "assets")]
+datas = [(os.path.join(ROOT, "assets"), "assets"),
+         # 0.7.0: idiomas da interface (app/i18n.py lê <pacote>/locales/<idioma>.json)
+         (os.path.join(APP, "locales"), "locales")]
 binaries = []
 hiddenimports = [m[:-3] for m in os.listdir(APP) if m.endswith(".py")]
 
@@ -50,12 +52,16 @@ a = Analysis(
     noarchive=False,
 )
 
-# Traduções do próprio Qt: só português e inglês (botões padrão dos diálogos).
+# Traduções do próprio Qt (botões padrão dos diálogos, menu do botão direito nos campos): só os idiomas do
+# Got It! (0.7.0: português, inglês, espanhol, alemão e chinês simplificado).
+_QT_LANGS = ("_pt_br", "_pt", "_en", "_es", "_de", "_zh_cn")
+
+
 def _drop_data(entry):
     dest = entry[0].replace("\\", "/").lower()
     if "pyside6/translations/" in dest and dest.endswith(".qm"):
         stem = os.path.basename(dest)[:-3]
-        return not (stem.endswith("_pt_br") or stem.endswith("_pt") or stem.endswith("_en"))
+        return not stem.endswith(_QT_LANGS)
     return False
 
 

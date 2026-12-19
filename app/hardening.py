@@ -28,7 +28,7 @@ TEST_VARS = frozenset({
 })
 
 # Opções da linha de comando que só valem fora da versão montada (testes, demonstração e capturas do CI).
-DEV_OPTIONS = ("data", "demo", "screen", "shot", "keep")
+DEV_OPTIONS = ("data", "demo", "screen", "shot", "keep", "lang")
 
 # Variáveis do Qt que indicam pastas de onde ele carrega bibliotecas (DLLs). O QT_PLUGIN_PATH, na versão
 # montada, é regravado com a pasta do pacote; as outras ficariam como vieram do ambiente.

@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCalendarWidget,
 import icons
 import model
 import theme
+import i18n
+from i18n import raw, tr, trf, trn
 
 CM = model.CM
 
@@ -274,7 +276,8 @@ class BandEditor(QWidget):
         form.addRow("Tamanho da letra", self.size)
         form.addRow("Altura", self.height)
         form.addRow("Imagem", row)
-        self.default = QCheckBox(f"Usar este {what} em todo documento novo")
+        self.default = QCheckBox("Usar este rodapé em todo documento novo" if what == "rodapé" else
+                                 "Usar este cabeçalho em todo documento novo")
         self.default.setChecked(is_default)
         form.addRow(self.default)
         self._show_image()
@@ -282,7 +285,7 @@ class BandEditor(QWidget):
     def _image_text(self):
         if self.image:
             name = self.gallery.name_of(self.image) if self.gallery is not None else None
-            return f"“{name}” (galeria)" if name else "Imagem escolhida"
+            return trf("“{}” (galeria)", raw(name)) if name else "Imagem escolhida"
         return "Primeira página do PDF" if self.pdf else "Nenhuma"
 
     def _show_image(self) -> None:
@@ -383,7 +386,9 @@ class HeaderFooterDialog(QDialog):
         tabs.addTab(nums, "Números de página")
         tabs.setCurrentIndex(tab)
         lay.addWidget(tabs)
-        note = QLabel(f"O texto {model.words({'canvas': canvas}).of} passa a começar abaixo do cabeçalho e a terminar acima do rodapé.")
+        note = QLabel(model.words({'canvas': canvas}).g(
+            "O texto do documento passa a começar abaixo do cabeçalho e a terminar acima do rodapé.",
+            "O texto da nota passa a começar abaixo do cabeçalho e a terminar acima do rodapé."))
         note.setStyleSheet(f"color: {theme.MUTED};")
         note.setWordWrap(True)
         lay.addWidget(note)
@@ -448,7 +453,8 @@ class PaperDialog(QDialog):
         self.grid_typing = QCheckBox("No quadriculado, clicar num quadrado digita uma conta (um caractere por quadrado)")
         self.grid_typing.setChecked(grid_typing)
         lay.addWidget(self.grid_typing)
-        note = QLabel(("No papel caderno na nota toda" if simple else "No papel caderno no documento todo") + ", cada linha do texto ocupa uma faixa da pauta.")
+        note = QLabel("No papel caderno na nota toda, cada linha do texto ocupa uma faixa da pauta." if simple else
+                      "No papel caderno no documento todo, cada linha do texto ocupa uma faixa da pauta.")
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.MUTED};")
         lay.addWidget(note)
@@ -520,7 +526,8 @@ class NotePicker(QDialog):
         self.list.setIconSize(QSize(44, 58))
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection if multi else QAbstractItemView.SelectionMode.SingleSelection)
         for n in notes:
-            it = QListWidgetItem(f"{n.title}\n{('Teia · ' if n.kind == 'web' else '')}{model.parse_iso(n.created).astimezone().strftime('%d/%m/%Y')}")
+            when = i18n.fmt_date(model.parse_iso(n.created))
+            it = QListWidgetItem(raw(f"{tr(n.title)}\n{trf('Teia · {}', when) if n.kind == 'web' else when}"))
             it.setData(Qt.ItemDataRole.UserRole, n.id)
             if previews:
                 img = previews(n)
@@ -578,6 +585,8 @@ MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "a
 
 def data_por_extenso(d: date | None = None) -> str:
     d = d or date.today()
+    if i18n.current() != "pt":
+        return i18n.fmt_long_date(d)
     return f"{d.day} de {MESES[d.month - 1]} de {d.year}"
 
 
@@ -762,8 +771,9 @@ class TrashDialog(QDialog):
     def reload(self):
         self.list.clear()
         for n in self.store.notes(trashed=True):
-            when = model.parse_iso(n.trashed_at).astimezone().strftime("%d/%m/%Y %H:%M")
-            it = QListWidgetItem(icons.icon("teia" if n.kind == "web" else "note"), f"{n.title}   ·   apagada em {when}")
+            when = i18n.fmt_datetime(model.parse_iso(n.trashed_at))
+            it = QListWidgetItem(icons.icon("teia" if n.kind == "web" else "note"),
+                                 raw(f"{tr(n.title)}   ·   " + trf("apagada em {}", when)))
             it.setData(Qt.ItemDataRole.UserRole, n.id)
             self.list.addItem(it)
         if self.list.count() == 0:
@@ -785,7 +795,8 @@ class TrashDialog(QDialog):
         if not ids:
             return
         if QMessageBox.question(self, "Apagar para sempre",
-                                f"Apagar {len(ids)} item(ns) para sempre? Isso não pode ser desfeito.") != QMessageBox.StandardButton.Yes:
+                                trn(len(ids), "Apagar 1 item para sempre? Isso não pode ser desfeito.",
+                                    "Apagar {} itens para sempre? Isso não pode ser desfeito.")) != QMessageBox.StandardButton.Yes:
             return
         for i in ids:
             self.store.delete_forever(i)

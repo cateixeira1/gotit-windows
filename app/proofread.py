@@ -25,8 +25,16 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget, QListW
                                QVBoxLayout)
 
 import theme
+from i18n import raw, tr, trf, trn
 
 SYSTEM = "Você é um revisor de textos em português do Brasil."
+# 0.7.0: com a interface em outro idioma, o revisor corrige cada frase no idioma em que ela foi escrita.
+SYSTEM_OTHER = "You are a careful proofreader. Correct each sentence in the language it is written in."
+
+
+def system_prompt() -> str:
+    import i18n
+    return SYSTEM if i18n.current() == "pt" else SYSTEM_OTHER
 CHUNK = 1200          # caracteres por pedido (frases inteiras)
 
 # Abreviações que não terminam frase (Dr. Fulano, art. 186, p. 12, fls. 3...)
@@ -40,6 +48,12 @@ def prompt(numbered: str) -> str:
     """Frases numeradas; o modelo devolve só as que tinham erro, já corrigidas. Escrever a frase
     corrigida (e não uma lista em JSON com explicações) é várias vezes mais rápido no computador e
     acha os mesmos erros; o app compara palavra por palavra e aponta só o que mudou."""
+    import i18n
+    if i18n.current() != "pt":
+        return ("Below are numbered sentences. Correct the spelling, accents, grammar (agreement) and punctuation "
+                "errors, keeping each sentence in its own language. Reply only with the sentences that had an error, "
+                "with the same number, already corrected, changing nothing else (neither style nor correct words). "
+                "If no sentence has an error, write only: none\n\n" + numbered)
     return ("Abaixo há frases numeradas. Corrija os erros de ortografia, acentuação, concordância, regência, crase "
             "e pontuação. Responda só com as frases que tinham erro, com o mesmo número, já corrigidas, sem mudar "
             "mais nada (nem estilo, nem palavras certas). Se nenhuma frase tiver erro, escreva só: nenhum\n\n" + numbered)
@@ -275,7 +289,7 @@ class Worker(QObject):
                 if self.cancel.is_set():
                     break
                 sizes = [len(t) for t in texts]
-                conv = assistant.conversation(engine, SYSTEM, temperature=0.1,
+                conv = assistant.conversation(engine, system_prompt(), temperature=0.1,
                                               max_tokens=min(1400, int(sum(sizes) / 2.2) + 120))
                 out, emitted = "", set()
 
@@ -423,8 +437,8 @@ class ProofPanel(QDialog):
     def _progress(self, frac: float) -> None:
         self.bar.setValue(int(frac * 1000))
         n = len(self.live())
-        found = "nenhum erro até agora" if not n else f"{n} possíve{'is' if n > 1 else 'l'} erro{'s' if n > 1 else ''} até agora"
-        self.status.setText(f"Revisando… {int(frac * 100)}% ({found})")
+        found = tr("nenhum erro até agora") if not n else trn(n, "1 possível erro até agora", "{} possíveis erros até agora")
+        self.status.setText(trf("Revisando… {}% ({})", int(frac * 100), found))
 
     def live(self) -> list[Issue]:
         return [i for i in self.issues if i.valid()]
@@ -443,7 +457,7 @@ class ProofPanel(QDialog):
             iss = Issue(c, s["trecho"], s["correcao"], s["motivo"])
             self.issues.append(iss)
             taken.append(c)
-            it = QListWidgetItem(f"{s['trecho']}  →  {s['correcao']}" + (f"\n{s['motivo']}" if s["motivo"] else ""))
+            it = QListWidgetItem(raw(f"{s['trecho']}  →  {s['correcao']}" + (f"\n{tr(s['motivo'])}" if s["motivo"] else "")))
             self.list.addItem(it)
         self.item.update()
 
@@ -451,13 +465,18 @@ class ProofPanel(QDialog):
         import time
         self.bar.hide()
         n = len(self.live())
-        secs = f" em {time.monotonic() - self.started:.0f} s" if self.started else ""
+        secs = f"{time.monotonic() - self.started:.0f}" if self.started else ""
         if not n:
-            self.status.setText(f"Revisão concluída{secs}: o assistente não achou erros.")
+            self.status.setText(trf("Revisão concluída em {} s: o assistente não achou erros.", secs) if secs else
+                                tr("Revisão concluída: o assistente não achou erros."))
             self.ask.setText("")
             return
-        self.status.setText(f"Revisão concluída{secs}: {n} possível erro destacado no texto." if n == 1 else
-                            f"Revisão concluída{secs}: {n} possíveis erros destacados no texto.")
+        if secs:
+            self.status.setText(trf("Revisão concluída em {} s: 1 possível erro destacado no texto.", secs) if n == 1 else
+                                trf("Revisão concluída em {} s: {} possíveis erros destacados no texto.", secs, n))
+        else:
+            self.status.setText(tr("Revisão concluída: 1 possível erro destacado no texto.") if n == 1 else
+                                trf("Revisão concluída: {} possíveis erros destacados no texto.", n))
         self.ask.setText("Quer que eu corrija tudo ou prefere revisar um por um?")
         self.all_btn.setEnabled(True)
         self.one_btn.setEnabled(True)
@@ -527,8 +546,8 @@ class ProofPanel(QDialog):
         self.editor.content_changed()
         self.item.current_issue = None
         self.item.update()
-        self.ask.setText(f"Pronto: {len(live)} correç{'ões' if len(live) > 1 else 'ão'} feita{'s' if len(live) > 1 else ''} "
-                         "(Ctrl+Z desfaz todas de uma vez).")
+        self.ask.setText(trn(len(live), "Pronto: 1 correção feita (Ctrl+Z desfaz todas de uma vez).",
+                             "Pronto: {} correções feitas (Ctrl+Z desfaz todas de uma vez)."))
         self.all_btn.setEnabled(False)
         self.one_btn.setEnabled(False)
 

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QGr
 
 import core
 import theme
+from i18n import raw, tr, trf, trn
 
 
 class SettingsDialog(QDialog):
@@ -30,6 +31,27 @@ class SettingsDialog(QDialog):
         lay.setSpacing(12)
         scroll.setWidget(host)
         outer.addWidget(scroll)
+
+        import i18n
+        g = QGroupBox("Idioma")
+        f = QFormLayout(g)
+        self.language = QComboBox()
+        self.language.addItem("Automático (idioma do Windows)", "auto")
+        for code, name in i18n.LANGUAGES:
+            self.language.addItem(raw(name), code)          # cada idioma com o próprio nome
+        self.language.setCurrentIndex(max(0, self.language.findData(str(self.settings.value("uiLanguage", "auto")))))
+        lang_note = QLabel("A mudança vale na próxima vez que você abrir o Got It!.")
+        lang_note.setWordWrap(True)
+        lang_note.setStyleSheet(f"color: {theme.MUTED};")
+        lang_note.setVisible(False)
+
+        def language_changed(_i):
+            self.settings.setValue("uiLanguage", self.language.currentData())
+            lang_note.setVisible(i18n.resolve(self.language.currentData()) != i18n.current())
+        self.language.currentIndexChanged.connect(language_changed)
+        f.addRow("Idioma do aplicativo", self.language)
+        f.addRow(lang_note)
+        lay.addWidget(g)
 
         g = QGroupBox("Ao abrir o app")
         f = QFormLayout(g)
@@ -121,11 +143,12 @@ class SettingsDialog(QDialog):
 
         g = QGroupBox("Sobre")
         v = QVBoxLayout(g)
-        about = QLabel(f"<b>{core.APP_NAME}</b> para Windows, versão {core.APP_VERSION}<br>"
-                       "Color Software · colorsoftware.com.br<br><br>"
-                       "Fontes de escrita à mão: Caveat, Patrick Hand, Kalam e Indie Flower (SIL Open Font License). "
-                       "Qt for Python (LGPL), PDFium (BSD), LiteRT-LM (Apache 2.0), Gemma 4 E2B e EmbeddingGemma 2, da Google (Apache 2.0), "
-                       "faster-whisper e Whisper (MIT).")
+        import html
+        about = QLabel(raw(f"<b>{core.APP_NAME}</b> " + html.escape(trf("para Windows, versão {}", core.APP_VERSION)) + "<br>"
+                           "Color Software · colorsoftware.com.br<br><br>" + html.escape(tr(
+                               "Fontes de escrita à mão: Caveat, Patrick Hand, Kalam e Indie Flower (SIL Open Font License). "
+                               "Qt for Python (LGPL), PDFium (BSD), LiteRT-LM (Apache 2.0), Gemma 4 E2B e EmbeddingGemma 2, "
+                               "da Google (Apache 2.0), faster-whisper e Whisper (MIT)."))))
         about.setWordWrap(True)
         about.setTextFormat(Qt.TextFormat.RichText)
         v.addWidget(about)
@@ -187,9 +210,13 @@ class SettingsDialog(QDialog):
             return
         self.window.sidebar.refresh()
         rejected = getattr(self.window.store, "restore_rejected", [])
-        msg = f"{n} documento(s) trazido(s) da cópia."
+        msg = trn(n, "1 documento trazido da cópia.", "{} documentos trazidos da cópia.")
         if rejected:
-            msg += (f"\n\n{len(rejected)} item(ns) da cópia foram recusados por não conferirem (conteúdo diferente "
-                    "do esperado, formato estranho ou tamanho fora do limite). Se a cópia foi feita por você e não "
-                    "foi mexida, ela pode ter se danificado no disco.")
-        QMessageBox.information(self, "Restaurar", msg)
+            msg += "\n\n" + trn(len(rejected),
+                                 "1 item da cópia foi recusado por não conferir (conteúdo diferente do esperado, formato "
+                                 "estranho ou tamanho fora do limite). Se a cópia foi feita por você e não foi mexida, ela "
+                                 "pode ter se danificado no disco.",
+                                 "{} itens da cópia foram recusados por não conferirem (conteúdo diferente do esperado, "
+                                 "formato estranho ou tamanho fora do limite). Se a cópia foi feita por você e não foi "
+                                 "mexida, ela pode ter se danificado no disco.")
+        QMessageBox.information(self, "Restaurar", raw(msg))

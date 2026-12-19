@@ -153,7 +153,8 @@ class Ruler(QWidget):
                    "right": vals["right"], "tab": self.preview.get("tab_at", 0)}.get(kind, 0)
             p.setPen(QColor(theme.ACCENT))
             p.setFont(theme.ui_font(7, True))
-            text = f"{val / CM:.2f} cm".replace(".", ",")
+            import i18n
+            text = f"{i18n.fmt_number(val / CM, 2)} cm"
             x = {"first": first, "left": left, "both": left, "right": right}.get(kind, self._px(o + val))
             p.drawText(QRectF(x + 8, 0, 70, 12), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
 

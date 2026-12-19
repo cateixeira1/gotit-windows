@@ -12,16 +12,21 @@ from pathlib import Path
 
 import model
 
-STORY = """
-<h1 style="font-size:24pt">Plano do lançamento</h1>
-<p>Objetivo: deixar o <b>Got It!</b> pronto para o <span style="background-color:#FFF07A">teste com 10 pessoas</span> até sexta.</p>
+def story_html() -> str:
+    """Texto do documento de demonstração, no idioma da interface (capturas de tela para a loja, 0.7.0)."""
+    from html import escape as e
+    from i18n import tr, trf
+    spot = f'<span style="background-color:#FFF07A">{e(tr("teste com 10 pessoas"))}</span>'
+    return f"""
+<h1 style="font-size:24pt">{e(tr(tr("Plano do lançamento")))}</h1>
+<p>{trf(e(tr("Objetivo: deixar o {} pronto para o {} até sexta.")), "<b>Got It!</b>", spot)}</p>
 <ul>
-<li>Revisar o texto da tela inicial</li>
-<li>Gravar o áudio de boas-vindas</li>
-<li><i>Conferir a impressão em A4</i></li>
+<li>{e(tr("Revisar o texto da tela inicial"))}</li>
+<li>{e(tr("Gravar o áudio de boas-vindas"))}</li>
+<li><i>{e(tr("Conferir a impressão em A4"))}</i></li>
 </ul>
-<p>Pendências: falar com a equipe de design sobre o ícone e o post-it amarelo.</p>
-<p style="text-align:justify">O canvas mistura texto como no Word, objetos soltos, tinta com pressão da caneta e mídias. Tudo fica no computador.</p>
+<p>{e(tr("Pendências: falar com a equipe de design sobre o ícone e o post-it amarelo."))}</p>
+<p style="text-align:justify">{e(tr("O canvas mistura texto como no Word, objetos soltos, tinta com pressão da caneta e mídias. Tudo fica no computador."))}</p>
 """
 
 
@@ -68,6 +73,7 @@ def _stroke(page_id, pts, color="#2563EB", width=2.4, tool="pen"):
 
 
 def build(folder: Path, keep: bool = False) -> Path:
+    from i18n import tr, trf
     from store import Store
     folder = Path(folder)
     if folder.exists() and not keep:
@@ -75,34 +81,35 @@ def build(folder: Path, keep: bool = False) -> Path:
     if keep and (folder / "gotit.sqlite").exists():
         return folder
     store = Store(folder)
-    work = store.create_folder("Trabalho")
+    work = store.create_folder(tr("Trabalho"))
 
-    doc = model.new_document("Plano do lançamento")
+    doc = model.new_document(tr("Plano do lançamento"))
     pid = doc["pages"][0]["id"]
     from PySide6.QtGui import QTextDocument
     plain = QTextDocument()
-    plain.setHtml(STORY)
-    doc["story"] = {"html": STORY, "text": plain.toPlainText()}
+    story = story_html()
+    plain.setHtml(story)
+    doc["story"] = {"html": story, "text": plain.toPlainText()}
     img = store.import_own_bytes(_png(640, 400), ".png")
     audio = store.import_own_bytes(_wav(), ".wav")
     rect_id, ell_id = model.new_id(), model.new_id()
     doc["blocks"] = [
         {"id": model.new_id(), "kind": "sticky", "pageID": pid, "frame": {"x": 330, "y": 468, "width": 180, "height": 180},
-         "fill": "#FFF27A", "text": "Ligar para a gráfica às 15h!", "html": "", "foreground": "#2B2B2B", "rotation": -3, "z": 5},
+         "fill": "#FFF27A", "text": tr("Ligar para a gráfica às 15h!"), "html": "", "foreground": "#2B2B2B", "rotation": -3, "z": 5},
         {"id": model.new_id(), "kind": "calendar", "pageID": pid, "frame": {"x": 85, "y": 470, "width": 112, "height": 126},
          "date": date.today().isoformat(), "z": 4},
         {"id": model.new_id(), "kind": "sticker", "pageID": pid, "frame": {"x": 224, "y": 492, "width": 72, "height": 72},
          "emoji": "⭐", "z": 6},
         {"id": rect_id, "kind": "shape", "shape": "rectangle", "pageID": pid,
          "frame": {"x": 95, "y": 680, "width": 150, "height": 64}, "stroke": "#2F6FB5", "fill": "#E8F0FB", "lineWidth": 2,
-         "text": "Ideia", "html": "", "z": 7},
+         "text": tr("Ideia"), "html": "", "z": 7},
         {"id": ell_id, "kind": "shape", "shape": "ellipse", "pageID": pid,
          "frame": {"x": 340, "y": 680, "width": 160, "height": 70}, "stroke": "#16A34A", "fill": "#ECFDF3", "lineWidth": 2,
-         "text": "Protótipo", "html": "", "z": 8},
+         "text": tr("Protótipo"), "html": "", "z": 8},
         {"id": model.new_id(), "kind": "image", "pageID": doc["pages"][0]["id"],
-         "frame": {"x": 85, "y": 72, "width": 300, "height": 188}, "asset": img, "caption": "Paisagem", "z": 2},
+         "frame": {"x": 85, "y": 72, "width": 300, "height": 188}, "asset": img, "caption": tr("Paisagem"), "z": 2},
         {"id": model.new_id(), "kind": "audio", "pageID": doc["pages"][0]["id"],
-         "frame": {"x": 85, "y": 290, "width": 300, "height": 60}, "asset": audio, "caption": "Boas-vindas", "duration": 3.0, "z": 3},
+         "frame": {"x": 85, "y": 290, "width": 300, "height": 60}, "asset": audio, "caption": tr("Boas-vindas"), "duration": 3.0, "z": 3},
         {"id": model.new_id(), "kind": "table", "pageID": doc["pages"][0]["id"], "frame": {"x": 85, "y": 380, "width": 425, "height": 96},
          "rows": 3, "columns": 3, "header": True, "text": "", "html": "", "fontSize": 11, "z": 1},
     ]
@@ -122,27 +129,27 @@ def build(folder: Path, keep: bool = False) -> Path:
     store.create(doc)
     main_id = doc["id"]
 
-    ruled = model.new_document("Aula de Direito Civil")
+    ruled = model.new_document(tr("Aula de Direito Civil"))
     ruled["canvas"]["paper"] = {"kind": "ruled", "spacing": model.RULED_LINE}
-    ruled["story"] = {"html": "", "text": "Responsabilidade civil\nElementos: conduta, dano, nexo causal e culpa.\n"
-                                          "Art. 186 e 927 do Código Civil.\nPrazo prescricional: 3 anos."}
+    ruled["story"] = {"html": "", "text": tr("Responsabilidade civil\nElementos: conduta, dano, nexo causal e culpa.\n"
+                                             "Art. 186 e 927 do Código Civil.\nPrazo prescricional: 3 anos.")}
     store.create(ruled, work.id)
 
-    simple = model.new_document("Lista de compras", simple=True)
-    simple["story"] = {"html": "", "text": "Café\nPão de queijo\nPapel A4\nPost-its amarelos"}
+    simple = model.new_document(tr("Lista de compras"), simple=True)
+    simple["story"] = {"html": "", "text": tr("Café\nPão de queijo\nPapel A4\nPost-its amarelos")}
     store.create(simple)
 
-    grid = model.new_document("Rascunho do diagrama")
+    grid = model.new_document(tr("Rascunho do diagrama"))
     grid["canvas"]["paper"] = {"kind": "grid", "spacing": 0.5 * model.CM}
     gp = grid["pages"][0]["id"]
     a, b, c = model.new_id(), model.new_id(), model.new_id()
     grid["blocks"] = [
         {"id": a, "kind": "shape", "shape": "rectangle", "pageID": gp, "frame": {"x": 120, "y": 140, "width": 140, "height": 70},
-         "stroke": "#1F2933", "fill": "#FFF27A", "lineWidth": 2, "text": "Início", "html": "", "z": 1},
+         "stroke": "#1F2933", "fill": "#FFF27A", "lineWidth": 2, "text": tr("Início"), "html": "", "z": 1},
         {"id": b, "kind": "shape", "shape": "diamond", "pageID": gp, "frame": {"x": 330, "y": 130, "width": 140, "height": 90},
-         "stroke": "#1F2933", "fill": "#A9DDF7", "lineWidth": 2, "text": "Decisão", "html": "", "z": 2},
+         "stroke": "#1F2933", "fill": "#A9DDF7", "lineWidth": 2, "text": tr("Decisão"), "html": "", "z": 2},
         {"id": c, "kind": "shape", "shape": "triangle", "pageID": gp, "frame": {"x": 340, "y": 300, "width": 120, "height": 100},
-         "stroke": "#1F2933", "fill": "#C6EBA1", "lineWidth": 2, "text": "Fim", "html": "", "z": 3},
+         "stroke": "#1F2933", "fill": "#C6EBA1", "lineWidth": 2, "text": tr("Fim"), "html": "", "z": 3},
     ]
     grid["relations"] = [
         {"id": model.new_id(), "sourceID": a, "targetID": b, "kind": "connector", "style": {"color": "#334155", "width": 2, "arrowAtEnd": True}},
@@ -151,11 +158,11 @@ def build(folder: Path, keep: bool = False) -> Path:
     store.create(grid)
 
     for i in range(4):
-        n = model.new_document(f"Nota {i + 5}")
-        n["story"] = {"html": "", "text": f"Ideias soltas número {i + 1}.\nReunião na segunda."}
+        n = model.new_document(trf("Nota {}", i + 5))
+        n["story"] = {"html": "", "text": trf("Ideias soltas número {}.\nReunião na segunda.", i + 1)}
         store.create(n)
 
-    teia = model.new_document("Teia do projeto", kind="web")
+    teia = model.new_document(tr("Teia do projeto"), kind="web")
     tp = teia["pages"][0]["id"]
     cards = []
     for i, (doc_id, x, y) in enumerate(((main_id, 60, 80), (grid["id"], 330, 70), (ruled["id"], 600, 110), (simple["id"], 360, 340))):
@@ -164,13 +171,13 @@ def build(folder: Path, keep: bool = False) -> Path:
         teia["blocks"].append({"id": cid, "kind": "noteRef", "documentID": doc_id, "pageID": tp,
                                "frame": {"x": x, "y": y, "width": 190, "height": 240}, "z": i + 1})
     teia["blocks"].append({"id": model.new_id(), "kind": "sticky", "pageID": tp, "frame": {"x": 80, "y": 360, "width": 170, "height": 150},
-                           "fill": "#FFB8D2", "text": "Juntar tudo antes da reunião", "html": "", "foreground": "#2B2B2B", "z": 9})
+                           "fill": "#FFB8D2", "text": tr("Juntar tudo antes da reunião"), "html": "", "foreground": "#2B2B2B", "z": 9})
     teia["relations"] = [{"id": model.new_id(), "sourceID": cards[0], "targetID": cards[3], "kind": "connector",
                           "style": {"color": "#DC2626", "width": 2.5, "arrowAtEnd": True}}]
     store.create(teia)
 
-    trashed = model.new_document("Nota antiga")
-    trashed["story"] = {"html": "", "text": "Rascunho que foi para a Lixeira."}
+    trashed = model.new_document(tr("Nota antiga"))
+    trashed["story"] = {"html": "", "text": tr("Rascunho que foi para a Lixeira.")}
     store.create(trashed)
     store.trash(trashed["id"])
     store.mark_opened(main_id)
@@ -192,24 +199,24 @@ def show(win, screen: str, shot: str | None) -> None:
             win.open_note(notes[t])
 
     if screen in ("home", "editor", "tools"):
-        open_title("Plano do lançamento")
+        open_title(tr("Plano do lançamento"))
     elif screen == "teia":
-        open_title("Teia do projeto")
+        open_title(tr("Teia do projeto"))
     elif screen == "simple":
-        open_title("Lista de compras")
+        open_title(tr("Lista de compras"))
     elif screen == "ruled":
-        open_title("Aula de Direito Civil")
+        open_title(tr("Aula de Direito Civil"))
     elif screen == "diagram":
-        open_title("Rascunho do diagrama")
+        open_title(tr("Rascunho do diagrama"))
     elif screen == "search":
-        open_title("Plano do lançamento")
+        open_title(tr("Plano do lançamento"))
         win.sidebar.search.setText("reuniao")
         win.sidebar.refresh()
     elif screen == "all":
-        open_title("Plano do lançamento")
+        open_title(tr("Plano do lançamento"))
         win.sidebar.browse("note")
     elif screen == "page2":
-        open_title("Plano do lançamento")
+        open_title(tr("Plano do lançamento"))
         QTimer.singleShot(600, lambda: win.editor.scroll_to_page(1))
     elif screen == "empty":
         win.editor.close_document()
@@ -220,7 +227,7 @@ def show(win, screen: str, shot: str | None) -> None:
         d.show()
         dialog.append(d)
     elif screen == "assistant":
-        open_title("Plano do lançamento")
+        open_title(tr("Plano do lançamento"))
         import assistant
         assistant.open_panel(win)
         dialog.append(assistant._panel)

@@ -33,6 +33,7 @@ from editor_ui import FormatBar, PagesPanel, RoundButton, ToolsPanel, swatch_ico
 from media import AudioController, RecorderDialog, VideoDialog
 from textitem import EditableText
 from undo import DeltaEntry, History, TextEntry
+from i18n import raw, tr, trf, trn
 
 OBJ_MIME = "application/x-gotit-objects"
 IMAGE_FILTER = "Imagens (*.png *.jpg *.jpeg *.heic *.heif *.webp *.gif *.bmp *.tif *.tiff)"
@@ -840,7 +841,7 @@ class Editor(QWidget):
         if self.scene is None or not self.dirty:
             return
         doc = self.scene.serialize()
-        doc["title"] = doc.get("title") or f"{model.words(doc).Noun} sem título"
+        doc["title"] = doc.get("title") or model.words(doc).g(tr("Documento sem título"), tr("Nota sem título"))
         saved = self.store.save(doc)
         doc["revision"] = saved["revision"]
         doc["updatedAt"] = saved["updatedAt"]
@@ -1019,7 +1020,7 @@ class Editor(QWidget):
     def _canvas_flag(self, key: str, value) -> None:
         if self.scene is None or self.doc["canvas"].get(key) == value:
             return
-        with self.scene.change(f"Ajustes {model.words(self.doc).of}"):
+        with self.scene.change(model.words(self.doc).g("Ajustes do documento", "Ajustes da nota")):
             self.doc["canvas"][key] = value
 
     def set_recognize(self, on: bool) -> None:
@@ -1413,14 +1414,16 @@ class Editor(QWidget):
                 winzone.write_zone(self.store.asset_path(digest), zone)
         return digest
 
-    def _unsafe_toast(self, name: str, state: str | None) -> None:
+    def _unsafe_toast(self, name: str, state: str | None, failed: str | None = None) -> None:
+        """Aviso de arquivo recusado pelo leitor isolado. `failed` é a frase inteira para a falha de leitura
+        (0.7.0: frase pronta, sem montar com pedaços, para poder ser traduzida)."""
         import sandbox
         if state == "unsafe":
-            self.toast(f"{name}: {sandbox.UNSAFE_MESSAGE} O arquivo foi bloqueado.", 5000)
+            self.toast(trf("{}: {} O arquivo foi bloqueado.", raw(name), tr(sandbox.UNSAFE_MESSAGE)), 5000)
         elif state == "retry":
-            self.toast(f"{name}: {sandbox.UNAVAILABLE_MESSAGE}", 5000)
+            self.toast(f"{raw(name)}: {tr(sandbox.UNAVAILABLE_MESSAGE)}", 5000)
         else:
-            self.toast(f"Não foi possível ler {name}.", 4500)
+            self.toast(failed or trf("Não foi possível ler {}.", raw(name)), 4500)
 
     def _import_image(self, path: Path) -> str | None:
         """
@@ -1428,7 +1431,8 @@ class Editor(QWidget):
         (0.3.0). Se o leitor cair, o arquivo fica bloqueado e não entra na nota.
         """
         if assets_mod.too_big(path, "image"):
-            self.toast(f"{path.name}: arquivo grande demais para entrar {model.words(self.doc).in_a}.", 4500)
+            self.toast(model.words(self.doc).g(trf("{}: arquivo grande demais para entrar num documento.", raw(path.name)),
+                                               trf("{}: arquivo grande demais para entrar numa nota.", raw(path.name))), 4500)
             return None
         digest = self._import_original(path)
         state = self.assets.cleaner.state(digest)
@@ -1440,7 +1444,7 @@ class Editor(QWidget):
                 QApplication.restoreOverrideCursor()
             state = "ok" if res.status in ("ok", "self") else res.status
         if state != "ok":
-            self._unsafe_toast(f"a imagem {path.name}" if state == "failed" else path.name, state)
+            self._unsafe_toast(path.name, state, trf("Não foi possível ler a imagem {}.", raw(path.name)))
             return None
         return self.store.adopt_clean(digest) or digest      # 0.6.4: fica só a cópia segura
 
@@ -1489,7 +1493,8 @@ class Editor(QWidget):
                     "video" if ext in assets_mod.VIDEO_EXT else "audio" if ext in assets_mod.AUDIO_EXT else
                     "text" if ext in (".txt", ".md", ".csv") else None)
             if kind and assets_mod.too_big(path, kind):
-                self.toast(f"{path.name}: arquivo grande demais para entrar {model.words(self.doc).in_a}.", 4500)
+                self.toast(model.words(self.doc).g(trf("{}: arquivo grande demais para entrar num documento.", raw(path.name)),
+                                               trf("{}: arquivo grande demais para entrar numa nota.", raw(path.name))), 4500)
                 continue
             if ext in assets_mod.IMAGE_EXT:
                 self.insert_image(path, at=pos)
@@ -1530,7 +1535,9 @@ class Editor(QWidget):
         if image is None or image.isNull():
             return
         if image.width() * image.height() > assets_mod.MAX_IMAGE_PIXELS:
-            self.toast(f"Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar {model.words(self.doc).in_a}.", 4500)
+            self.toast(model.words(self.doc).g(
+                "Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar num documento.",
+                "Esta imagem é grande demais (mais de 100 milhões de pixels) para entrar numa nota."), 4500)
             return
         from PySide6.QtCore import QBuffer, QByteArray, QIODevice
         ba = QByteArray()
@@ -1556,7 +1563,8 @@ class Editor(QWidget):
                 if not data:
                     continue
                 if len(data) > assets_mod.MAX_FILE_BYTES["image"]:
-                    self.toast(f"Esta imagem é grande demais para entrar {model.words(self.doc).in_a}.", 4500)
+                    self.toast(model.words(self.doc).g("Esta imagem é grande demais para entrar num documento.",
+                                                       "Esta imagem é grande demais para entrar numa nota."), 4500)
                     return
                 digest = self.store.import_bytes(data, ext)
                 state = self.assets.cleaner.state(digest)
@@ -1568,7 +1576,7 @@ class Editor(QWidget):
                         QApplication.restoreOverrideCursor()
                     state = "ok" if res.status in ("ok", "self") else res.status
                 if state != "ok":
-                    self._unsafe_toast("a imagem colada" if state == "failed" else "A imagem colada", state)
+                    self._unsafe_toast(tr("A imagem colada"), state, tr("Não foi possível ler a imagem colada."))
                     return
                 digest = self.store.adopt_clean(digest) or digest
                 iw, ih = self.assets.image_size(digest)
@@ -1590,7 +1598,7 @@ class Editor(QWidget):
 
     def _insert_pdf_digest(self, digest: str, name: str, caption: str, at=None) -> bool:
         if not self.assets.pdf_page_count(digest):        # aberto no leitor isolado
-            self._unsafe_toast(f"o PDF {name}", self.assets.state(digest))
+            self._unsafe_toast(name, self.assets.state(digest), trf("Não foi possível ler o PDF {}.", raw(name)))
             return False
         pw, ph = self.assets.pdf_page_size(digest, 0)
         w = 190.0
@@ -1624,7 +1632,7 @@ class Editor(QWidget):
             sc.update_pages()
         self.scroll_to_page(start)
         if n < self.assets.pdf_page_count(digest):
-            self.toast(f"Entraram as primeiras {n} páginas.")
+            self.toast(trf("Entraram as primeiras {} páginas.", n))
 
     def insert_video(self, path: Path, at=None) -> None:
         digest = self._import_original(path)
@@ -1712,7 +1720,7 @@ class Editor(QWidget):
         def done(res, item=item):
             if res.status != "info":
                 if res.status == "unsafe":
-                    self._unsafe_toast(item.data_state.get("caption") or "Arquivo", "unsafe")
+                    self._unsafe_toast(raw(item.data_state.get("caption")) or tr("Arquivo"), "unsafe")
                 return
             fields = {}
             if res.extra.get("duration"):
@@ -1751,8 +1759,8 @@ class Editor(QWidget):
     def record_audio(self) -> None:
         dlg = RecorderDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.path and Path(dlg.path).exists():
-            stamp = datetime.now().strftime("%d/%m %H:%M")
-            self.insert_audio(Path(dlg.path), caption=f"Gravação {stamp}", own=True)
+            import i18n
+            self.insert_audio(Path(dlg.path), caption=trf("Gravação {}", f"{i18n.fmt_date()} {i18n.fmt_time()}"), own=True)
             try:
                 Path(dlg.path).unlink()
             except OSError:
@@ -1976,11 +1984,13 @@ class Editor(QWidget):
             winzone.write_zone(path, self.store.zone(digest))
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
-    def playable_digest(self, item, what: str = "vídeo") -> str | None:
-        """A cópia reconvertida pelo leitor isolado (0.3.0). Enquanto ela não fica pronta, avisa e pede."""
+    def playable_digest(self, item, what: str = "video") -> str | None:
+        """A cópia reconvertida pelo leitor isolado (0.3.0). Enquanto ela não fica pronta, avisa e pede.
+        `what`: "video" ou "audio" (cada aviso é uma frase inteira, para a tradução)."""
+        video = what == "video"
         digest = item.data_state.get("asset")
         if not self.store.asset_path(digest):
-            self.toast(f"O arquivo deste {what} não foi encontrado.")
+            self.toast("O arquivo deste vídeo não foi encontrado." if video else "O arquivo deste áudio não foi encontrado.")
             return None
         state = self.assets.cleaner.state(digest)
         if state == "ok":
@@ -1988,9 +1998,11 @@ class Editor(QWidget):
         if state == "pending":
             self.assets.cleaner.request(digest, first=True)
             self._waiting_media.add(digest)
-            self.toast(f"Preparando este {what} para tocar com segurança… Ele toca assim que ficar pronto.", 4500)
+            self.toast("Preparando este vídeo para tocar com segurança… Ele toca assim que ficar pronto." if video else
+                       "Preparando este áudio para tocar com segurança… Ele toca assim que ficar pronto.", 4500)
         else:
-            self._unsafe_toast(f"este {what}", state)
+            self._unsafe_toast(tr("Este vídeo") if video else tr("Este áudio"), state,
+                               tr("Não foi possível ler este vídeo.") if video else tr("Não foi possível ler este áudio."))
         return None
 
     def _adopt_later(self, digest: str) -> str:
@@ -2031,10 +2043,10 @@ class Editor(QWidget):
             if state == "ok":
                 self.toast("Pronto: já dá para tocar.", 3000)
             else:
-                self._unsafe_toast("Este arquivo", state)
+                self._unsafe_toast(tr("Este arquivo"), state, tr("Não foi possível ler este arquivo."))
 
     def open_video(self, item) -> None:
-        digest = self.playable_digest(item, "vídeo")
+        digest = self.playable_digest(item, "video")
         if not digest:
             return
         self.media.stop()
@@ -2066,7 +2078,7 @@ class Editor(QWidget):
             m.addAction(icons.icon("calendar"), "Escolher a data…").triggered.connect(lambda: self.pick_calendar_date(item))
         if isinstance(item, items_mod.PdfItem):
             m.addAction(icons.icon("eye"), "Abrir o PDF").triggered.connect(lambda: self.open_pdf(item))
-            m.addAction(icons.icon("pdf-annotate"), f"Anotar este PDF {model.words(self.doc).in_}").triggered.connect(
+            m.addAction(icons.icon("pdf-annotate"), model.words(self.doc).g("Anotar este PDF no documento", "Anotar este PDF na nota")).triggered.connect(
                 lambda: self.annotate_pdf(item.data_state["asset"], item.data_state.get("caption") or "PDF"))
             m.addAction(icons.icon("download"), "Salvar o PDF como…").triggered.connect(lambda: self.save_asset_as(item, "Salvar PDF", "PDF (*.pdf)"))
         if isinstance(item, items_mod.VideoItem):
@@ -2099,7 +2111,8 @@ class Editor(QWidget):
             import wrap
             kind = item.data_state.get("kind")
             wraps = item.data_state.get("wrap", kind != "text") and kind not in wrap.NO_WRAP_KINDS
-            a = m.addAction(f"O texto {model.words(self.doc).of} contorna" + ("" if not wraps else " ✓"))
+            a = m.addAction(tr(model.words(self.doc).g("O texto do documento contorna", "O texto da nota contorna"))
+                            + ("" if not wraps else " ✓"))
             a.setToolTip("Desligado: o objeto fica por cima do texto")
             a.triggered.connect(lambda: self.set_block_field(blocks, "Contorno do texto", wrap=not wraps))
         if item.rotatable:
@@ -2189,14 +2202,15 @@ class Editor(QWidget):
         from PySide6.QtWidgets import QFormLayout, QSpinBox
         form = QFormLayout(dlg)
         spins = {}
-        for key, title, value in (("left", "Esquerda", crop["x"]), ("top", "Em cima", crop["y"]),
-                                  ("right", "Direita", 1 - crop["x"] - crop["width"]), ("bottom", "Embaixo", 1 - crop["y"] - crop["height"])):
+        for key, title, value in (("left", "Cortar à esquerda", crop["x"]), ("top", "Cortar em cima", crop["y"]),
+                                  ("right", "Cortar à direita", 1 - crop["x"] - crop["width"]),
+                                  ("bottom", "Cortar embaixo", 1 - crop["y"] - crop["height"])):
             s = QSpinBox()
             s.setRange(0, 95)
             s.setSuffix(" %")
             s.setValue(int(round(value * 100)))
             spins[key] = s
-            form.addRow(f"Cortar à {title.lower()}" if key in ("left", "right") else f"Cortar {title.lower()}", s)
+            form.addRow(title, s)
         form.addRow(dialogs.buttons(dlg, "Recortar"))
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
@@ -2946,7 +2960,7 @@ class Editor(QWidget):
         for t in texts:
             for c in textfmt.find_all(t.document(), needle, case, whole):
                 hits.append((t, c))
-        self._find_dialog.info.setText(f"{len(hits)} ocorrência(s)" if hits else "Nada encontrado.")
+        self._find_dialog.info.setText(trn(len(hits), "1 ocorrência", "{} ocorrências") if hits else "Nada encontrado.")
         if not hits:
             return
         cur_item = self.scene.focusItem()
@@ -2984,7 +2998,7 @@ class Editor(QWidget):
                 c.insertText(repl)
             first.endEditBlock()
             total += len(hits)
-        self._find_dialog.info.setText(f"{total} substituição(ões).")
+        self._find_dialog.info.setText(trn(total, "1 substituição.", "{} substituições."))
         self.content_changed()
 
     def find_text(self, query: str, part: str | None = None) -> bool:
@@ -3036,8 +3050,10 @@ class Editor(QWidget):
     def delete_page(self, index: int) -> None:
         if self.scene is None or self.scene.page_count() <= 1:
             return
-        if QMessageBox.question(self, "Apagar página", f"Apagar a página {index + 1} com os objetos e desenhos dela? "
-                                f"O texto {model.words(self.doc).of} continua (ele passa de uma página para a outra).") != QMessageBox.StandardButton.Yes:
+        ask = model.words(self.doc).g(
+            "Apagar a página {} com os objetos e desenhos dela? O texto do documento continua (ele passa de uma página para a outra).",
+            "Apagar a página {} com os objetos e desenhos dela? O texto da nota continua (ele passa de uma página para a outra).")
+        if QMessageBox.question(self, "Apagar página", trf(ask, index + 1)) != QMessageBox.StandardButton.Yes:
             return
         with self.scene.change("Apagar página"):
             self.scene.delete_page(index)
@@ -3091,7 +3107,7 @@ class Editor(QWidget):
                 data = self.store.bands()
                 data["header"], data["footer"] = new["header"], new["footer"]
                 self.store.save_bands(data)
-                self.toast("Todo documento novo já abre com " + _defaults_text(new) + "." if new["header"] or new["footer"]
+                self.toast(_defaults_text(new) if new["header"] or new["footer"]
                            else "Documentos novos voltam a abrir sem cabeçalho e rodapé.", 3500)
             self.scene.update()
             self.scene.update()
@@ -3153,10 +3169,10 @@ class Editor(QWidget):
         m.addSeparator()
         m.addAction(icons.icon("link"), model.words(self.doc).g("Citado em…", "Citada em…")).triggered.connect(self.cited_by)
         if not web:
-            m.addAction(icons.icon("teia"), f"Criar Teia com {model.words(self.doc).this}").triggered.connect(lambda: self.teiaRequested.emit([self.doc["id"]]))
+            m.addAction(icons.icon("teia"), model.words(self.doc).g("Criar Teia com este documento", "Criar Teia com esta nota")).triggered.connect(lambda: self.teiaRequested.emit([self.doc["id"]]))
         move = m.addMenu(icons.icon("folder"), "Mover para")
         self.window.fill_move_menu(move, [self.doc["id"]])
-        m.addAction(icons.icon("copy"), f"Duplicar {model.words(self.doc).the}").triggered.connect(self.duplicate_note)
+        m.addAction(icons.icon("copy"), model.words(self.doc).g("Duplicar o documento", "Duplicar a nota")).triggered.connect(self.duplicate_note)
         m.addSeparator()
         m.addAction(icons.icon("page-size"), "Tamanho da página e margens…").triggered.connect(self.page_setup)
         m.addSeparator()
@@ -3193,7 +3209,8 @@ class Editor(QWidget):
         self.save_now()
         notes = self.store.cited_by(self.doc["id"])
         if not notes:
-            QMessageBox.information(self, model.words(self.doc).g("Citado em", "Citada em"), f"Nenhum documento, nota ou Teia aponta para {model.words(self.doc).this}.")
+            QMessageBox.information(self, model.words(self.doc).g("Citado em", "Citada em"), model.words(self.doc).g("Nenhum documento, nota ou Teia aponta para este documento.",
+                                                                                                   "Nenhum documento, nota ou Teia aponta para esta nota."))
             return
         dlg = dialogs.NotePicker(notes, model.words(self.doc).g("Citado em", "Citada em"), previews=self.window.thumbs.small, parent=self, ok_text="Abrir")
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.chosen():
@@ -3237,7 +3254,7 @@ class Editor(QWidget):
                 strokes.append({"kind": "marca-texto" if s.get("tool") == "highlighter" else "tinta",
                                 "page": pages.get(s.get("pageID"), 1), "points": pts})
         if not strokes:
-            QMessageBox.information(self, "Exportar traços", f"{model.words(self.doc).This} não tem traços desenhados.")
+            QMessageBox.information(self, "Exportar traços", model.words(self.doc).g("Este documento não tem traços desenhados.", "Esta nota não tem traços desenhados."))
             return
         name = "".join(c if c.isalnum() else "-" for c in self.doc.get("title") or "documento").strip("-") or "documento"
         path, _ = QFileDialog.getSaveFileName(self, "Exportar traços", str(Path.home() / f"GotIt-tracos-{name}.json"), "JSON (*.json)")
@@ -3296,11 +3313,11 @@ class Editor(QWidget):
         import pdfsenha
         import pdfsenha_ui
         w = model.words(self.doc)
-        password = pdfsenha_ui.ask(self, w.of)
+        password = pdfsenha_ui.ask(self, w.simple)
         if not password:
             return
         title = self.doc.get("title") or w.Noun
-        name = re.sub(r'[\\/:*?"<>|]', "-", title) + " (com senha).pdf"
+        name = trf("{} (com senha).pdf", re.sub(r'[\\/:*?"<>|]', "-", title))
         dest, _ = QFileDialog.getSaveFileName(self, "Exportar como PDF com senha", str(Path(self._last_dir()) / name),
                                               "PDF (*.pdf)")
         if not dest:
@@ -3332,8 +3349,10 @@ class Editor(QWidget):
                 box = QMessageBox(self)
                 box.setWindowTitle("Exportar para o Prumo PDF")
                 w = model.words(self.doc)
-                box.setText(f"O cofre do Got It! ainda não está conectado ao do Prumo PDF. Conectados, {w.the} vai "
-                            f"{w.g('cifrado', 'cifrada')}; sem a conexão, o PDF fica em Documentos como um arquivo comum, sem proteção.")
+                box.setText(w.g("O cofre do Got It! ainda não está conectado ao do Prumo PDF. Conectados, o documento vai "
+                                "cifrado; sem a conexão, o PDF fica em Documentos como um arquivo comum, sem proteção.",
+                                "O cofre do Got It! ainda não está conectado ao do Prumo PDF. Conectados, a nota vai "
+                                "cifrada; sem a conexão, o PDF fica em Documentos como um arquivo comum, sem proteção."))
                 box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
                 plain = box.addButton("Exportar sem cifra", QMessageBox.ButtonRole.DestructiveRole)
                 link = box.addButton("Conectar ao Prumo PDF…", QMessageBox.ButtonRole.AcceptRole)
@@ -3350,9 +3369,11 @@ class Editor(QWidget):
                 try:
                     exchange_ui.send_pdf(self.window, self.export_pdf_bytes(), f"{title}.pdf")
                 except Exception as exc:  # noqa: BLE001 - mostra o erro em vez de fechar o app
-                    QMessageBox.warning(self, "Prumo PDF", f"Não foi possível mandar {model.words(self.doc).the} ao Prumo PDF: {exc}")
+                    QMessageBox.warning(self, "Prumo PDF", model.words(self.doc).g(trf("Não foi possível mandar o documento ao Prumo PDF: {}", exc),
+                                                                                trf("Não foi possível mandar a nota ao Prumo PDF: {}", exc)))
                     return
-                self.toast(model.words(self.doc).g("Documento mandado ao Prumo PDF, cifrado", "Nota mandada ao Prumo PDF, cifrada") + " para o cofre dele.", 4500)
+                self.toast(model.words(self.doc).g("Documento mandado ao Prumo PDF, cifrado para o cofre dele.",
+                                                   "Nota mandada ao Prumo PDF, cifrada para o cofre dele."), 4500)
                 return
         import prumo
         exe = prumo.find()
@@ -3436,10 +3457,13 @@ class Editor(QWidget):
         if not src.get("savedOnce") and confirm:
             import docx_io
             lost = [docx_io.LOSS_TEXT[k] for k in src.get("losses") or [] if k in docx_io.LOSS_TEXT]
-            text = (f"{model.words(self.doc).The} vai substituir o conteúdo de “{path.name}”, em:\n{path}\n\n"
-                    f"Antes, guardo uma cópia do arquivo como “{path.stem} (original).docx”, na mesma pasta.")
+            text = model.words(self.doc).g(
+                trf("O documento vai substituir o conteúdo de “{}”, em:\n{}\n\nAntes, guardo uma cópia do arquivo como “{} (original).docx”, na mesma pasta.",
+                    raw(path.name), raw(str(path)), raw(path.stem)),
+                trf("A nota vai substituir o conteúdo de “{}”, em:\n{}\n\nAntes, guardo uma cópia do arquivo como “{} (original).docx”, na mesma pasta.",
+                    raw(path.name), raw(str(path)), raw(path.stem)))
             if lost:
-                text += "\n\nO arquivo tinha coisas que o Got It! não traz do Word e que não vão voltar:\n• " + "\n• ".join(lost)
+                text += "\n\n" + tr("O arquivo tinha coisas que o Got It! não traz do Word e que não vão voltar:") + "\n• " + "\n• ".join(tr(x) for x in lost)
             box = QMessageBox(QMessageBox.Icon.Question, "Salvar no arquivo do Word", text, parent=self)
             ok = box.addButton("Salvar", QMessageBox.ButtonRole.AcceptRole)
             other = box.addButton("Salvar como…", QMessageBox.ButtonRole.ActionRole)
@@ -3455,7 +3479,9 @@ class Editor(QWidget):
             if abs(st.st_mtime - float(src.get("mtime") or 0)) > 1 or st.st_size != src.get("size"):
                 answer = QMessageBox.question(
                     self, "Salvar no arquivo do Word",
-                    f"“{path.name}” foi mudado fora do Got It! depois que {model.words(self.doc).the} foi {model.words(self.doc).g('salvo', 'salva')} nele. Substituir mesmo assim?")
+                    model.words(self.doc).g(
+                        trf("“{}” foi mudado fora do Got It! depois que o documento foi salvo nele. Substituir mesmo assim?", raw(path.name)),
+                        trf("“{}” foi mudado fora do Got It! depois que a nota foi salva nele. Substituir mesmo assim?", raw(path.name))))
                 if answer != QMessageBox.StandardButton.Yes:
                     return
         if not docx_target_ok(str(path)):              # mudou desde a abertura (virou pasta ou ligação)
@@ -3664,8 +3690,8 @@ class Editor(QWidget):
 
 def _defaults_text(d: dict) -> str:
     if d.get("header") and d.get("footer"):
-        return "este cabeçalho e este rodapé"
-    return "este cabeçalho" if d.get("header") else "este rodapé"
+        return "Todo documento novo já abre com este cabeçalho e este rodapé."
+    return "Todo documento novo já abre com este cabeçalho." if d.get("header") else "Todo documento novo já abre com este rodapé."
 
 
 class BandGallery:

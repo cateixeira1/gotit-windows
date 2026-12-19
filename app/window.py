@@ -19,6 +19,7 @@ from editor import Editor
 from sidebar import Sidebar
 from store import Store
 from thumbs import Thumbs
+from i18n import raw, tr, trf, trn
 
 
 class EmptyState(QWidget):
@@ -264,7 +265,7 @@ class MainWindow(QMainWindow):
         return len(self.store.notes(kind=kind)) + len([n for n in self.store.notes(trashed=True) if n.kind == kind])
 
     def new_note(self) -> None:
-        doc = model.new_document(f"Documento {len(self.store.notes(kind='note')) + 1}")
+        doc = model.new_document(trf("Documento {}", len(self.store.notes(kind='note')) + 1))
         model.apply_default_bands(doc, self.store.bands())     # cabeçalho e rodapé padrão
         self.store.create(doc, self.sidebar.folder_id)
         self.sidebar.browsing = None
@@ -352,12 +353,12 @@ class MainWindow(QMainWindow):
         event.acceptProposedAction()
 
     def new_simple_note(self) -> None:
-        doc = model.new_document(f"Nota {len(self.store.notes(kind='note')) + 1}", simple=True)
+        doc = model.new_document(trf("Nota {}", len(self.store.notes(kind='note')) + 1), simple=True)
         self.store.create(doc, self.sidebar.folder_id)
         self.open_note(doc["id"])
 
     def new_teia(self, note_ids: list) -> None:
-        doc = model.new_document(f"Teia {len(self.store.notes(kind='web')) + 1}", kind="web")
+        doc = model.new_document(trf("Teia {}", len(self.store.notes(kind='web')) + 1), kind="web")
         self.store.create(doc, self.sidebar.folder_id)
         self.open_note(doc["id"])
         if note_ids:

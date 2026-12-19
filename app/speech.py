@@ -13,9 +13,16 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLa
 import model
 import models
 import theme
+from i18n import raw, tr, trf
 
 LANGUAGES = [("pt", "Português"), ("en", "Inglês"), ("es", "Espanhol"), ("it", "Italiano"), ("fr", "Francês"),
-             ("de", "Alemão"), (None, "Detectar sozinho")]
+             ("de", "Alemão"), ("zh", "Chinês"), (None, "Detectar sozinho")]
+
+
+def default_language() -> str:
+    """Idioma da gravação quando a pessoa ainda não escolheu: o da interface (0.7.0)."""
+    import i18n
+    return {"zh-CN": "zh"}.get(i18n.current(), i18n.current())
 _model = None
 _lock = threading.Lock()
 
@@ -61,9 +68,9 @@ class Job(QObject):
 
     def _run(self):
         try:
-            self.progress.emit(0.0, "Carregando o modelo de voz…")
+            self.progress.emit(0.0, tr("Carregando o modelo de voz…"))
             wm = load(self.window)
-            self.progress.emit(0.0, "Lendo o áudio…")
+            self.progress.emit(0.0, tr("Lendo o áudio…"))
             audio = decode(self.path, ext=self.ext)
             segments, info = wm.transcribe(audio, language=self.language, vad_filter=True, beam_size=3,
                                            condition_on_previous_text=True)
@@ -77,7 +84,7 @@ class Job(QObject):
                 self.progress.emit(min(1.0, seg.end / total), " ".join(parts)[-160:])
             text = " ".join(p for p in parts if p).strip()
             if total > 20 and len(text) < total * 0.5:
-                text += ("\n\n(O áudio tem partes sem fala reconhecível, ou a gravação está muito baixa.)" if text else "")
+                text += ("\n\n" + tr("(O áudio tem partes sem fala reconhecível, ou a gravação está muito baixa.)") if text else "")
             self.done.emit(text)
         except Exception as exc:
             import sandbox
@@ -101,11 +108,12 @@ class TranscribeDialog(QDialog):
         self.lang = QComboBox()
         for code, title in LANGUAGES:
             self.lang.addItem(title, code)
-        saved = window.settings.value("transcriptionLanguage", "pt")
+        saved = window.settings.value("transcriptionLanguage", default_language())
         self.lang.setCurrentIndex(max(0, self.lang.findData(saved if saved != "auto" else None)))
         self.place = QComboBox()
         self.place.addItem("Num bloco ao lado do áudio", "card")
-        self.place.addItem(f"No fim do texto {model.words(getattr(window.editor, 'doc', None)).of}", "story")
+        self.place.addItem(model.words(getattr(window.editor, 'doc', None)).g("No fim do texto do documento",
+                                                                           "No fim do texto da nota"), "story")
         self.place.setCurrentIndex(max(0, self.place.findData(window.settings.value("transcriptionPlace", "card"))))
         form.addRow("Idioma", self.lang)
         form.addRow("Onde colocar", self.place)
@@ -154,7 +162,7 @@ class TranscribeDialog(QDialog):
 
     def _progress(self, frac, text):
         self.bar.setValue(int(frac * 1000))
-        self.status.setText(text or "Transcrevendo…")
+        self.status.setText(raw(text) if text else tr("Transcrevendo…"))
 
     def _done(self, text):
         self.text = text
@@ -192,6 +200,6 @@ def transcribe(window, editor, item) -> None:
         editor.toast("Não foi reconhecida fala neste áudio.")
         return
     if window.settings.value("transcriptionPlace", "card") == "story":
-        editor.insert_plain_text(dlg.text, title=f"Transcrição — {item.data_state.get('caption') or 'áudio'}")
+        editor.insert_plain_text(dlg.text, title=trf("Transcrição — {}", tr(item.data_state.get('caption') or 'áudio')))
     else:
         editor.insert_transcript(item, dlg.text)

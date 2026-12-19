@@ -50,6 +50,18 @@ def make_app(argv):
     return app
 
 
+def setup_language(app, forced: str | None = None) -> str:
+    """Idioma da interface (0.7.0): o escolhido em Ajustes ou, em "Automático", o do Windows. Vem antes de
+    qualquer janela (a senha do cofre já aparece no idioma)."""
+    from PySide6.QtCore import QSettings
+    import i18n
+    setting = forced or str(QSettings(core.ORG_NAME, core.SETTINGS_APP).value("uiLanguage", "auto"))
+    lang = i18n.set_language(setting)
+    i18n.install_hooks()
+    i18n.install_qt_translator(app)
+    return lang
+
+
 def self_test(report: str) -> int:
     """Confere se o pacote abre: Qt, fontes, PDF, banco com FTS5, mídia e IA (o que houver)."""
     result = {"version": core.APP_VERSION, "ok": False, "checks": {}}
@@ -71,6 +83,11 @@ def self_test(report: str) -> int:
             result["checks"]["fts5"] = len(store.search("indenizacao")) == 1
             store.close()
         result["checks"]["vault"] = vault_check()
+        import i18n                      # 0.7.0: os catálogos de idioma e as traduções do Qt vieram no pacote
+        i18n.set_language("de")
+        result["checks"]["qt_translations"] = i18n.install_qt_translator(app)
+        result["checks"]["locales"] = {c: len(i18n.load_catalog(c)) for c in i18n.CODES[1:]}
+        i18n.set_language("pt")
         import pypdfium2
         result["checks"]["pdfium"] = pypdfium2.version.PDFIUM_INFO.build if hasattr(pypdfium2, "version") else True
         try:
@@ -118,7 +135,9 @@ def self_test(report: str) -> int:
                    or (hard.get("dll_search_restricted") is True and hard.get("image_load_policy") is True))
         result["ok"] = bool(result["checks"]["fts5"] and hard_ok and result["checks"]["vault"] is True and result["checks"]["paste_blocks_files"]
                             and result["checks"]["sandbox"].get("ok")
-                            and all(result["checks"][n] is True for n in native))
+                            and all(result["checks"][n] is True for n in native)
+                            and result["checks"]["qt_translations"] is True
+                            and all(n > 500 for n in result["checks"]["locales"].values()))
         del app
     except Exception:
         result["error"] = traceback.format_exc()
@@ -270,6 +289,7 @@ def main() -> int:
     parser.add_argument("--screen")
     parser.add_argument("--shot")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--lang")
     parser.add_argument("--self-test")
     parser.add_argument("files", nargs="*")
     args, _unknown = parser.parse_known_args()     # o que não for do Got It! é ignorado (não vai para o Qt)
@@ -282,6 +302,7 @@ def main() -> int:
         return self_test(args.self_test)
     _app_id()
     app = make_app(hardening.qt_argv())
+    setup_language(app, args.lang)
     # 0.5.0: envio cifrado do Prumo (e, na 0.5.2, .docx) aberto pelo Windows: com o Got It! já aberto, vai para a
     # janela dele, pelo canal de instance.py (que confere o processo do outro lado)
     files = [os.path.abspath(f) for f in args.files if not f.startswith("-")]

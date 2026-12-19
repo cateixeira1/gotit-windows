@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel
 import icons
 import model
 import theme
+from i18n import raw, tr, trf, trn
 
 NOTE_MIME = "application/x-gotit-note"
 RECENT_LIMIT = 9
@@ -105,8 +106,8 @@ class NoteCard(QWidget):
         self.setFixedSize(92, 158)
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(info.title + (f" (pasta {folder})" if folder else ""))
-        self.setAccessibleName(info.title)
+        self.setToolTip(trf("{} (pasta {})", raw(info.title), raw(folder)) if folder else raw(info.title))
+        self.setAccessibleName(raw(info.title))
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -358,7 +359,7 @@ class Sidebar(QWidget):
         g = Group()
         if current:
             parent = self.store.folder(current.parent_id)
-            back = g.add(Row("back", f"Voltar para {parent.name if parent else 'o início'}", accept_drop=True))
+            back = g.add(Row("back", trf("Voltar para {}", raw(parent.name)) if parent else tr("Voltar para o início"), accept_drop=True))
             back.clicked.connect(lambda: self.open_folder(current.parent_id))
             back.dropped.connect(lambda doc_id: self._move(doc_id, current.parent_id))
         for icon, title, fn in (("plus", "Novo documento", self.window.new_note),
@@ -399,12 +400,11 @@ class Sidebar(QWidget):
 
     def _all(self, lay, kind: str) -> None:
         g = Group()
-        back = g.add(Row("back", f"Voltar para {self._folder_name(self.folder_id)}"))
+        back = g.add(Row("back", self._back_text(self.folder_id)))
         back.clicked.connect(lambda: self.browse(None))
         lay.addWidget(g)
         notes = self.store.notes(kind=kind, folder_id="*" if self.folder_id is None else self.folder_id)
-        word = ("Teia" if len(notes) == 1 else "Teias") if kind == "web" else ("item" if len(notes) == 1 else "itens")
-        self._header(lay, f"{len(notes)} {word}")
+        self._header(lay, trn(len(notes), "1 Teia", "{} Teias") if kind == "web" else trn(len(notes), "1 item", "{} itens"))
         if notes:
             lay.addWidget(self._grid(notes, show_folder=self.folder_id is None))
         else:
@@ -414,7 +414,7 @@ class Sidebar(QWidget):
 
     def _results(self, lay, query: str) -> None:
         hits = self.store.search(query)
-        self._header(lay, f"{len(hits)} resultado(s)" if hits else "Nada encontrado")
+        self._header(lay, trn(len(hits), "1 resultado", "{} resultados") if hits else "Nada encontrado")
         g = Group()
         for h in hits:
             g.add(ResultRow(h, self._folder_name(h.folder_id) if h.folder_id else "", lambda hit=h: self.window.open_hit(hit, query)))
@@ -452,7 +452,11 @@ class Sidebar(QWidget):
     # ------------------------------------------------------------------ ações
     def _folder_name(self, folder_id) -> str:
         f = self.store.folder(folder_id)
-        return f.name if f else "o início"
+        return raw(f.name) if f else tr("Início")
+
+    def _back_text(self, folder_id) -> str:
+        f = self.store.folder(folder_id)
+        return trf("Voltar para {}", raw(f.name)) if f else tr("Voltar para o início")
 
     def open_folder(self, folder_id) -> None:
         self.folder_id = folder_id
@@ -550,18 +554,18 @@ class ResultRow(QFrame):
         top.addWidget(ic)
         top.addWidget(title, 1)
         if hit.count > 1:
-            c = QLabel(f"{hit.count} lugares")
+            c = QLabel(trf("{} lugares", hit.count))
             c.setStyleSheet(f"color: {theme.MUTED};")
             top.addWidget(c)
         lay.addLayout(top)
         snippet = html.escape(hit.snippet or "").replace("[[", "<b style='background:#FFF07A'>").replace("]]", "</b>")
-        s = QLabel(snippet)
+        s = QLabel(raw(snippet))
         s.setTextFormat(Qt.TextFormat.RichText)
         s.setWordWrap(True)
         s.setStyleSheet(f"color: {theme.INK};")
         lay.addWidget(s)
         if folder:
-            f = QLabel(f"Pasta: {folder}")
+            f = QLabel(trf("Pasta: {}", raw(folder)))
             f.setTextFormat(Qt.TextFormat.PlainText)
             f.setStyleSheet(f"color: {theme.MUTED}; font-size: 8pt;")
             lay.addWidget(f)

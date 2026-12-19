@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QGroupBox, QHBoxLay
 
 import nuvem
 import theme
+from i18n import raw, tr, trf, trn
 import vault
 
 K_ROOT = "cloudRoot"
@@ -124,25 +125,33 @@ class CloudSync(QObject):
         if self.sync is None:
             return ("Os documentos ficam só neste computador. Escolha uma nuvem para ter backup automático e os mesmos "
                     "documentos em outro computador com o Got It!.", theme.MUTED)
-        where = nuvem.cloud_of(self.sync.root) or "pasta escolhida"
+        import i18n
+        cloud = nuvem.cloud_of(self.sync.root)
+        where = cloud or tr("pasta escolhida")
         if self.error:
-            return (f"{where}: {self.error}", theme.DANGER)
+            return (f"{where}: {tr(self.error)}", theme.DANGER)
+        # 0.7.0: frases inteiras (com e sem o nome da nuvem), sem montar com pedaços
         if self.window.store.locked:
-            return (f"Sincronizando com o {where}. Trancado: volta ao destrancar.", theme.MUTED)
+            return (trf("Sincronizando com o {}. Trancado: volta ao destrancar.", cloud) if cloud else
+                    tr("Sincronizando com a pasta escolhida. Trancado: volta ao destrancar."), theme.MUTED)
         if self.last is None:
-            return (f"Sincronizando com o {where}…", theme.MUTED)
-        when = time.strftime("%H:%M", time.localtime(self.last.at))
-        text = f"Sincronizado com o {where} às {when}."
+            return (trf("Sincronizando com o {}…", cloud) if cloud else tr("Sincronizando com a pasta escolhida…"),
+                    theme.MUTED)
+        when = i18n.fmt_time(self.last.at)
+        parts = [trf("Sincronizado com o {} às {}.", cloud, when) if cloud else
+                 trf("Sincronizado com a pasta escolhida às {}.", when)]
         if self.window.store.sealed:
-            text += " Os documentos vão cifrados: na nuvem, só abrem com a senha do cofre."
+            parts.append(tr("Os documentos vão cifrados: na nuvem, só abrem com a senha do cofre."))
         else:
-            text += " Sem o cofre, os documentos vão sem cifra: quem entrar na sua conta da nuvem consegue lê-los."
+            parts.append(tr("Sem o cofre, os documentos vão sem cifra: quem entrar na sua conta da nuvem consegue lê-los."))
         if self.last.media_waiting:
-            text += f" {self.last.media_waiting} mídia(s) ainda chegando pela nuvem."
+            parts.append(trn(self.last.media_waiting, "1 mídia ainda chegando pela nuvem.",
+                             "{} mídias ainda chegando pela nuvem."))
         if self.last.rejected:
-            text += (f" {len(self.last.rejected)} item(ns) da nuvem recusados por não conferirem (formato, tamanho ou "
-                     "cifra).")
-        return text, theme.MUTED
+            parts.append(trn(len(self.last.rejected),
+                             "1 item da nuvem recusado por não conferir (formato, tamanho ou cifra).",
+                             "{} itens da nuvem recusados por não conferirem (formato, tamanho ou cifra)."))
+        return raw(" ".join(parts)), theme.MUTED
 
 
 # --- abrir o aplicativo da nuvem -----------------------------------------------------------------------

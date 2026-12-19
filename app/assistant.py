@@ -20,10 +20,43 @@ import icons
 import model
 import models
 import theme
+from i18n import raw, tr, trf, trn
 
 SYSTEM = ("Você é o assistente do Got It!, um app de notas. Responda sempre em português do Brasil, "
           "de forma clara e direta. Use apenas o que está no texto fornecido; não invente fatos, "
           "datas, nomes ou números. Se a informação pedida não estiver no texto, diga isso.")
+# 0.7.0: o assistente responde no idioma da interface. Os pedidos ao modelo continuam em português (foram
+# afinados assim); muda só o idioma da resposta e os rótulos dos formatos (Título:, Pendências:...), que
+# vêm traduzidos e são reconhecidos em qualquer idioma.
+ANSWER_LANGUAGE = {"pt": "português do Brasil", "en": "inglês (English)", "es": "espanhol (español)",
+                   "de": "alemão (Deutsch)", "zh-CN": "chinês simplificado (简体中文)"}
+
+
+def system_prompt() -> str:
+    import i18n
+    lang = i18n.current()
+    if lang == "pt":
+        return SYSTEM
+    return SYSTEM.replace("português do Brasil", ANSWER_LANGUAGE.get(lang, "inglês (English)")) + (
+        " Mesmo que o texto esteja em outro idioma, escreva a resposta em "
+        + ANSWER_LANGUAGE.get(lang, "inglês (English)") + ".")
+
+
+def _label(text: str) -> str:
+    """Rótulo de formato no idioma da interface ("Pendências" → "Pending tasks")."""
+    import i18n
+    return i18n.tr(text)
+
+
+def _starts_with_label(low: str, text: str) -> bool:
+    """A linha (em minúsculas) começa com o rótulo em qualquer idioma do app (o modelo às vezes troca)."""
+    import i18n
+    return any(low.startswith(t.lower()) for t in i18n.all_translations(text))
+
+
+def _is_label(low: str, text: str) -> bool:
+    import i18n
+    return low in {t.lower() for t in i18n.all_translations(text)}
 NOTE_LIMIT = 9000
 SOURCES_LIMIT = 6000
 MAX_SOURCES = 6
@@ -69,7 +102,7 @@ def note_text(doc: dict, limit: int = NOTE_LIMIT) -> tuple[str, bool]:
 
 
 def heading(title: str) -> str:
-    return f"Nota: {title.strip()}" if title.strip() else "Nota sem título"
+    return f"Nota: {title.strip()}" if title.strip() else "Nota sem título"   # para o modelo (não aparece)
 
 
 class SummaryPlan:
@@ -94,14 +127,14 @@ def summary_prompt(title: str, text: str, truncated: bool) -> tuple[str, Summary
             "essencial (decisões, datas, nomes, valores) e deixe de fora exemplos, explicações e "
             "detalhes. Não reescreva a nota trecho por trecho, não copie frases inteiras dela e não "
             "acrescente nada que não esteja nela. Não escreva introdução nem conclusão.\n"
-            "Depois do resumo, só se a nota tiver tarefas ou prazos, escreva \"Pendências:\" e liste "
+            f"Depois do resumo, só se a nota tiver tarefas ou prazos, escreva \"{_label('Pendências')}:\" e liste "
             "cada uma em poucas palavras (com o prazo, se houver). Se não houver, não escreva essa parte.\n"
             f"{cut}{heading(title)}\n---\n{text}\n---"), plan
 
 
 def trimmed_summary(answer: str, plan: SummaryPlan) -> str:
     lines = answer.split("\n")
-    todo = next((i for i, ln in enumerate(lines) if ln.replace("*", "").strip().lower().startswith("pendências")), None)
+    todo = next((i for i, ln in enumerate(lines) if _starts_with_label(ln.replace("*", "").strip().lower(), "Pendências")), None)
     head = lines[:todo] if todo is not None else lines
     tail = lines[todo:] if todo is not None else []
 
@@ -139,7 +172,7 @@ def questions_prompt(title: str, text: str, truncated: bool) -> str:
             "detalhes soltos e perguntas cuja resposta está escrita na própria pergunta. Cada pergunta deve poder "
             "ser respondida só com a nota.\n"
             "Formato: primeiro todas as perguntas, numeradas de 1 a "
-            f"{n}, sem as respostas. Depois, uma linha só com \"Respostas:\" e as respostas curtas (até 2 frases), "
+            f"{n}, sem as respostas. Depois, uma linha só com \"{_label('Respostas')}:\" e as respostas curtas (até 2 frases), "
             "com os mesmos números.\n"
             f"{cut}{heading(title)}\n---\n{text}\n---")
 
@@ -153,16 +186,16 @@ def quiz_layout(answer: str) -> str:
         if not line:
             continue
         low = line.lower().rstrip(":")
-        if low in ("respostas", "gabarito"):
+        if low in ("respostas", "gabarito") or _is_label(low, "Respostas"):
             in_answers, current = True, None
             continue
-        if low in ("perguntas", "perguntas para revisar"):
+        if low in ("perguntas", "perguntas para revisar") or _is_label(low, "Perguntas") or _is_label(low, "Perguntas para revisar"):
             continue
         m = re.match(r"^(\d{1,2})\s*[.)\-:]\s*(.*)$", line)
-        r = re.match(r"^(resposta|r)\s*[:.\-]\s*(.*)$", line, re.IGNORECASE)
+        r = re.match(r"^(resposta|answer|respuesta|antwort|答案|r|a)\s*[:：.\-]\s*(.*)$", line, re.IGNORECASE)
         if m:
             num, body = int(m.group(1)), m.group(2).strip()
-            body = re.sub(r"^(pergunta|resposta)\s*:\s*", "", body, flags=re.IGNORECASE)
+            body = re.sub(r"^(pergunta|resposta|question|answer|pregunta|respuesta|frage|antwort|问题|答案)\s*[:：]\s*", "", body, flags=re.IGNORECASE)
             if in_answers:
                 answers[num] = body
             else:
@@ -175,9 +208,9 @@ def quiz_layout(answer: str) -> str:
             target[current] = (target.get(current, "") + " " + line).strip()
     if not questions:
         return answer.strip()
-    out = ["Perguntas"] + [f"{n}. {q}" for n, q in sorted(questions.items())]
+    out = [tr("Perguntas")] + [f"{n}. {q}" for n, q in sorted(questions.items())]
     if answers:
-        out += ["", "Respostas"] + [f"{n}. {answers[n]}" for n in sorted(questions) if n in answers]
+        out += ["", tr("Respostas")] + [f"{n}. {answers[n]}" for n in sorted(questions) if n in answers]
     return "\n".join(out)
 
 
@@ -191,11 +224,12 @@ def question_prompt(question: str, sources: list[dict]) -> str:
 
 def organize_prompt(title: str, text: str, folders: list[str]) -> str:
     names = "; ".join(folders) if folders else "(nenhuma)"
+    t, p, todo, none = _label("Título"), _label("Pasta"), _label("Pendências"), _label("nenhuma")
     return ("Leia a nota abaixo e proponha, exatamente neste formato de linhas:\n"
-            "Título: <um título curto de até 10 palavras>\n"
-            "Pasta: <uma destas pastas, ou nenhuma: " + names + ">\n"
-            "Pendências:\n- <tarefa curta tirada da nota>\n"
-            "Use só o que está na nota. Se não houver tarefas, escreva \"Pendências: nenhuma\".\n"
+            f"{t}: <um título curto de até 10 palavras>\n"
+            f"{p}: <uma destas pastas, ou {none}: " + names + ">\n"
+            f"{todo}:\n- <tarefa curta tirada da nota>\n"
+            f"Use só o que está na nota. Se não houver tarefas, escreva \"{todo}: {none}\".\n"
             f"{heading(title)}\n---\n{text}\n---")
 
 
@@ -206,21 +240,21 @@ def parse_proposal(answer: str, current_title: str, folders: dict, current_folde
     words = {w.lower() for w in re.findall(r"\w{3,}", note, flags=re.UNICODE)}
     in_tasks = False
     for raw in answer.split("\n"):
-        line = raw.strip().replace("**", "")
+        line = raw.strip().replace("**", "").replace("：", ":")
         low = line.lower()
-        if low.startswith("título:"):
+        if _starts_with_label(low, "Título") and ":" in low:
             t = line.split(":", 1)[1].strip().strip('"“”')
             if t and len(t.split()) <= 10 and t.lower() != (current_title or "").lower():
                 out["title"] = t
             in_tasks = False
-        elif low.startswith("pasta:"):
+        elif _starts_with_label(low, "Pasta") and ":" in low:
             name = line.split(":", 1)[1].strip().strip('"“”').lower()
             for fid, fname in folders.items():
                 if fname.lower() == name and fid != current_folder:
                     out["folder"] = fid
             in_tasks = False
-        elif low.startswith("pendências"):
-            in_tasks = "nenhuma" not in low
+        elif _starts_with_label(low, "Pendências"):
+            in_tasks = not any(n.lower() in low for n in __import__("i18n").all_translations("nenhuma"))
         elif in_tasks and line[:1] in "-*•":
             task = line.lstrip("-*• ").strip()
             tw = {w.lower() for w in re.findall(r"\w{3,}", task, flags=re.UNICODE)}
@@ -281,7 +315,7 @@ class Runner(QObject):
         self.window, self.prompt, self.max_tokens = window, prompt, max_tokens
         self.cancel = threading.Event()
         editor = getattr(window, "editor", None)
-        self.reading = f"Lendo {model.words(getattr(editor, 'doc', None)).the}…"
+        self.reading = model.words(getattr(editor, 'doc', None)).g("Lendo o documento…", "Lendo a nota…")
 
     def start(self) -> None:
         threading.Thread(target=self._run, daemon=True).start()
@@ -292,7 +326,7 @@ class Runner(QObject):
             try:
                 engine = get_engine(self.window, self.status.emit)
                 self.status.emit(self.reading)
-                conv = conversation(engine, SYSTEM, temperature=0.3, max_tokens=self.max_tokens)
+                conv = conversation(engine, system_prompt(), temperature=0.3, max_tokens=self.max_tokens)
                 try:
                     for msg in conv.send_message_async(self.prompt):
                         if self.cancel.is_set():
@@ -529,8 +563,8 @@ class AssistantPanel(QFrame):
     def refresh_state(self) -> None:
         ready = models.is_ready(self.window.store.data_dir, models.ASSISTANT)
         doc = self.window.editor.doc
-        self.b_sum.setText(f"Resumir {self._w().this}")
-        self.b_org.setText(f"Organizar {self._w().this}")
+        self.b_sum.setText(self._w().g("Resumir este documento", "Resumir esta nota"))
+        self.b_org.setText(self._w().g("Organizar este documento", "Organizar esta nota"))
         for b in (self.b_sum, self.b_q, self.b_org):
             b.setVisible(ready and doc is not None)
         self.input.setEnabled(ready)
@@ -580,12 +614,14 @@ class AssistantPanel(QFrame):
             return
         text, cut = note_text(doc)
         if word_count(text) < SummaryPlan.minimum_words:
-            self._add(Bubble(f"{self._w().This} é {self._w().g('curto', 'curta')} demais para resumir (menos de 40 palavras).", False))
+            self._add(Bubble(self._w().g("Este documento é curto demais para resumir (menos de 40 palavras).",
+                                     "Esta nota é curta demais para resumir (menos de 40 palavras)."), False))
             return
         prompt, plan = summary_prompt(doc["title"], text, cut)
-        self._add(Bubble(f"Resumir {self._w().this}", True))
+        self._add(Bubble(self._w().g("Resumir este documento", "Resumir esta nota"), True))
         self._run(prompt, plan.max_tokens, title="Resumo", post=lambda a: trimmed_summary(a, plan),
-                  note=(f"{self._w().The} foi {self._w().g('cortado por ser longo', 'cortada por ser longa')}: o resumo usa só o começo." if cut else ""))
+                  note=(self._w().g("O documento foi cortado por ser longo: o resumo usa só o começo.",
+                               "A nota foi cortada por ser longa: o resumo usa só o começo.") if cut else ""))
 
     def study(self) -> None:
         doc = self._note()
@@ -593,7 +629,7 @@ class AssistantPanel(QFrame):
             return
         text, cut = note_text(doc)
         if not text.strip():
-            self._add(Bubble(f"{self._w().The} ainda não tem texto.", False))
+            self._add(Bubble(self._w().g("O documento ainda não tem texto.", "A nota ainda não tem texto."), False))
             return
         self._add(Bubble("Perguntas para revisar", True))
         self._run(questions_prompt(doc["title"], text, cut), 120 + 70 * question_count(text), title="Perguntas para revisar",
@@ -605,23 +641,23 @@ class AssistantPanel(QFrame):
             return
         text, _ = note_text(doc)
         if not text.strip():
-            self._add(Bubble(f"{self._w().The} ainda não tem texto.", False))
+            self._add(Bubble(self._w().g("O documento ainda não tem texto.", "A nota ainda não tem texto."), False))
             return
         folders = {f.id: f.name for f in self.window.store.folders("*")}
         info = self.window.store.info(doc["id"])
-        self._add(Bubble(f"Organizar {self._w().this}", True))
+        self._add(Bubble(self._w().g("Organizar este documento", "Organizar esta nota"), True))
 
         def show(answer: str):
             prop = parse_proposal(answer, doc["title"], folders, info.folder_id if info else None, text)
             self._proposal(doc["id"], prop, folders)
-        self._run(organize_prompt(doc["title"], text, list(folders.values())), 300, raw=show)
+        self._run(organize_prompt(doc["title"], text, list(folders.values())), 300, raw_cb=show)
 
     def ask(self) -> None:
         q = self.input.text().strip()
         if not q:
             return
         self.input.clear()
-        self._add(Bubble(q, True))
+        self._add(Bubble(raw(q), True))
         sources = self._find_sources(q)
         if not sources:
             self._add(Bubble("Não encontrei nada sobre isso nos documentos.", False))
@@ -669,26 +705,26 @@ class AssistantPanel(QFrame):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.scope = dlg.chosen()
             names = [self.window.store.info(i).title for i in self.scope if self.window.store.info(i)]
-            self.scope_label.setText(("Procurando em: " + ", ".join(names)) if names else "")
+            self.scope_label.setText(trf("Procurando em: {}", raw(", ".join(names))) if names else "")
 
     # ------------------------------------------------------------------ execução
-    def _run(self, prompt: str, max_tokens: int, title: str = "", post=None, sources=None, note: str = "", raw=None):
+    def _run(self, prompt: str, max_tokens: int, title: str = "", post=None, sources=None, note: str = "", raw_cb=None):
         bubble = Bubble("…", False)
         self._add(bubble)
         self._busy(True)
         started = time.monotonic()
         self.runner = Runner(self.window, prompt, max_tokens)
         self.runner.status.connect(lambda s: bubble.label.setText(s), Qt.ConnectionType.QueuedConnection)
-        self.runner.chunk.connect(lambda t: bubble.label.setText(t), Qt.ConnectionType.QueuedConnection)
+        self.runner.chunk.connect(lambda t: bubble.label.setText(raw(t)), Qt.ConnectionType.QueuedConnection)
 
         def done(answer: str):
             self._busy(False)
-            if raw is not None:
-                bubble.label.setText(answer.strip() or "(sem resposta)")
-                raw(answer)
+            if raw_cb is not None:
+                bubble.label.setText(raw(answer.strip()) or "(sem resposta)")
+                raw_cb(answer)
                 return
             final = post(answer) if post else answer.strip()
-            bubble.label.setText(plain_text(final) or "(sem resposta)")
+            bubble.label.setText(raw(plain_text(final)) or "(sem resposta)")
             secs = time.monotonic() - started
             if note:
                 n = QLabel(note)
@@ -698,15 +734,15 @@ class AssistantPanel(QFrame):
             nums = citations(final, len(sources)) if sources else []
             if nums:
                 cited = [(n, sources[n - 1]) for n in nums]
-                box = QLabel("<b>Fontes</b><br>" + "<br>".join(
-                    f'<a href="{n}">[{n}] {html.escape(s["title"] or "Sem título")}</a>' for n, s in cited))
+                box = QLabel(raw(f"<b>{html.escape(tr('Fontes'))}</b><br>" + "<br>".join(
+                    f'<a href="{n}">[{n}] {html.escape(s["title"] or tr("Sem título"))}</a>' for n, s in cited)))
                 box.setTextFormat(Qt.TextFormat.RichText)
                 box.linkActivated.connect(lambda href: self._open_source(sources[int(href) - 1]))
                 bubble.lay.addWidget(box)
             row = QHBoxLayout()
             copy = QPushButton(icons.icon("copy"), "Copiar")
             copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(plain_text(final)))
-            insert = QPushButton(icons.icon("plus"), f"Inserir {self._w().in_}")
+            insert = QPushButton(icons.icon("plus"), self._w().g("Inserir no documento", "Inserir na nota"))
             insert.setEnabled(self.window.editor.doc is not None)
             insert.clicked.connect(lambda: self._insert(final, title, cited))
             t = QLabel(f"{secs:.0f} s")
@@ -745,22 +781,22 @@ class AssistantPanel(QFrame):
         v = QVBoxLayout(box)
         checks = []
         if prop["title"]:
-            c = QCheckBox(f"Título: {prop['title']}")
+            c = QCheckBox(trf("Título: {}", raw(prop['title'])))
             c.setChecked(True)
             checks.append(("title", c))
             v.addWidget(c)
         if prop["folder"]:
-            c = QCheckBox(f"Mover para a pasta: {folders[prop['folder']]}")
+            c = QCheckBox(trf("Mover para a pasta: {}", raw(folders[prop['folder']])))
             c.setChecked(True)
             checks.append(("folder", c))
             v.addWidget(c)
         for task in prop["tasks"]:
-            c = QCheckBox(f"Pendência: {task}")
+            c = QCheckBox(trf("Pendência: {}", raw(task)))
             c.setChecked(True)
             checks.append(("task", c))
             v.addWidget(c)
         if not checks:
-            v.addWidget(QLabel(f"Nada a propor para {self._w().this}."))
+            v.addWidget(QLabel(self._w().g("Nada a propor para este documento.", "Nada a propor para esta nota.")))
             self._add(box)
             return
         apply = QPushButton("Aplicar")
@@ -803,5 +839,5 @@ def open_panel(window, prefill: str = "") -> None:
     _panel.show()
     _panel.raise_()
     if prefill:
-        _panel.input.setText(f"Explique este trecho: {prefill[:400]}")
+        _panel.input.setText(trf("Explique este trecho: {}", prefill[:400]))
         _panel.input.setFocus()

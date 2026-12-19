@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsPathItem
 import icons
 import model
 import theme
+from i18n import raw, tr, trf, trn
 from textitem import EditableText
 
 HANDLE = 6.0          # meia largura da alça, em pixels da tela
@@ -26,6 +27,24 @@ ROT_GAP = 22.0        # distância do botão de girar acima do objeto
 ACCENT = QColor(theme.ACCENT)
 MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"]
 WEEKDAYS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+
+
+def month_abbr(month: int) -> str:
+    """Mês do calendário (sticker) no idioma da interface: em português como no iPhone (JAN, FEV...)."""
+    import i18n
+    if i18n.current() == "pt":
+        return MONTHS[month - 1]
+    from PySide6.QtCore import QLocale
+    return i18n.qlocale().monthName(month, QLocale.FormatType.ShortFormat).rstrip(".").upper()
+
+
+def weekday_name(weekday: int) -> str:
+    """Dia da semana (0 = segunda) no idioma da interface."""
+    import i18n
+    if i18n.current() == "pt":
+        return WEEKDAYS[weekday]
+    from PySide6.QtCore import QLocale
+    return i18n.qlocale().dayName(weekday + 1, QLocale.FormatType.LongFormat)
 
 
 def qcolor(value, default="#000000") -> QColor:
@@ -991,7 +1010,7 @@ class CalendarItem(BlockItem):
         f.setWeight(QFont.Weight.Bold)
         painter.setFont(f)
         painter.setPen(QColor("white"))
-        painter.drawText(top, Qt.AlignmentFlag.AlignCenter, MONTHS[d.month - 1])
+        painter.drawText(top, Qt.AlignmentFlag.AlignCenter, raw(month_abbr(d.month)))
         f.setPixelSize(max(8, int(64 * s)))
         f.setWeight(QFont.Weight.DemiBold)
         painter.setFont(f)
@@ -1002,7 +1021,7 @@ class CalendarItem(BlockItem):
         painter.setFont(f)
         painter.setPen(QColor("#6B7682"))
         painter.drawText(QRectF(r.left(), r.bottom() - 32 * s, r.width(), 24 * s), Qt.AlignmentFlag.AlignCenter,
-                         WEEKDAYS[d.weekday()])
+                         raw(weekday_name(d.weekday())))
 
     def activate(self, pos=None):
         if self.canvas.editor is not None:
@@ -1111,7 +1130,7 @@ def placeholder(assets, digest, name: str) -> str:
     if state == "pending":
         return f"{name}: preparando com segurança…"
     if state == "unsafe":
-        return f"{name} bloqueado: o arquivo não pôde ser aberto com segurança"
+        return f"{name}: o arquivo foi bloqueado porque não pôde ser aberto com segurança"
     if state == "failed":
         return f"{name}: não foi possível ler o arquivo"
     return name
@@ -1160,7 +1179,7 @@ class PdfItem(BlockItem):
         painter.setFont(theme.ui_font(8))
         n = self.canvas.assets.pdf_page_count(digest) if digest else 0
         name = self.data_state.get("caption") or "PDF"
-        label = f"{name} · {n} pág." if n else name
+        label = trf("{} · {} pág.", tr(name), n) if n else name
         painter.drawText(badge.adjusted(6, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter,
                          QFontMetricsF(theme.ui_font(8)).elidedText(label, Qt.TextElideMode.ElideMiddle, badge.width() - 12))
 

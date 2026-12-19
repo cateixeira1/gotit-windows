@@ -22,6 +22,7 @@ import model
 import theme
 from ink import INK_Z, StrokeItem
 from textitem import EditableText
+from i18n import raw
 
 GAP = 16.0          # espaço visível entre as páginas (pontos)
 
@@ -385,7 +386,7 @@ class PageItem(QGraphicsItem):
                 f.setPointSizeF(float(band.get("fontSize") or 10))
                 painter.setFont(f)
                 painter.setPen(QColor("#4B5563"))
-                painter.drawText(text_rect, flag | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, band["text"])
+                painter.drawText(text_rect, flag | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, raw(band["text"]))
         numbers = canvas.get("pageNumbers")
         if numbers:
             start = int(numbers.get("start") or 1)

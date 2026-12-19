@@ -1,0 +1,134 @@
+# Textos que o extrator (tools/i18n_strings.py) acha, mas que não são da interface ou não se traduzem.
+# Um por linha, exatamente como aparece no código (sem espaços em volta).
+# Marcas, produtos e nomes próprios
+Got It!
+Got It
+Color Software
+Color Software · Got It!
+Prumo PDF
+Word
+Dropbox
+Google Drive
+iCloud Drive
+Microsoft OneDrive
+Meu Drive
+My Drive
+Gemma 4 E2B, da Google · neste computador
+# Fontes
+Caveat
+Indie Flower
+Kalam
+Patrick Hand
+Segoe UI
+Segoe UI Variable Text
+Segoe Print
+Segoe Script
+Ink Free
+Aptos
+Arial
+Calibri
+Cambria
+Comic Sans MS
+Consolas
+Courier New
+DejaVu Sans
+Garamond
+Georgia
+Tahoma
+Times New Roman
+Trebuchet MS
+Verdana
+# Nomes técnicos (estilos do Word, lados de margem, chaves, arquivos, protocolos)
+Heading 1
+Heading 2
+Subtitle
+Title
+Quote
+Top
+Bottom
+Left
+Right
+Identity
+Vault
+Doc
+Range
+bytes={}-
+GotIt-Windows/{}
+GotIt-{}
+{}/{}/resolve/{}/{}
+embeddinggemma-2-270m/{}
+title: {} | text: {}
+task: search result | query: {}
+chunks/text/{}/{}
+chunks/vector/{}/{}
+cofre-gotit v1 recuperacao
+cofre-gotit v1 {}
+a chave de recuperação tem 20 bytes
+pbkdf2_sha256${}${}${}
+application/x-qt-windows-mime;value="{}"
+import sys; sys.path[:0] = {}; import main; sys.exit(main.main())
+sandbox-{}-stderr
+sandbox-{}-prestart
+ms-windows-store://search/?query=Prumo PDF
+ms-windows-store://pdp/?ProductId={}
+gotit://nota/{}
+{}.pdf
+{}.json
+{}-{}.png
+s-{}.mp4
+src="{}"
+cartao-{}.json
+restaurar-{}.part
+gravacao-{}.m4a
+{}, Windows {}
+fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+fill="currentColor" stroke="none"
+vault_mod.Vault | None
+trashed_at IS NOT NULL
+trashed_at IS NULL
+ProgramFilesDir (x86)
+motivo
+# Busca: palavras vazias e letras com acento do português (não aparecem na tela)
+aáàâãäå
+eéèêë
+iíìîï
+oóòôõö
+uúùûü
+cç
+nñ
+yýÿ
+# Divisão de frases na revisão (abreviações do português)
+pág
+págs
+séc
+# Calendário em português (nos outros idiomas os nomes vêm do Qt)
+terça
+sábado
+# Data por extenso em português (dialogs.data_por_extenso; nos outros idiomas, i18n.fmt_long_date)
+{} de {} de {}
+# Pedido ao modelo (assistant.SYSTEM e ANSWER_LANGUAGE: o idioma da resposta)
+português do Brasil
+inglês (English)
+espanhol (español)
+alemão (Deutsch)
+chinês simplificado (简体中文)
+Você é um revisor de textos em português do Brasil.
+# Motivos internos da conferência da nuvem, da troca cifrada e do Word (só contados, não aparecem)
+arquivo estranho ou grande demais
+aviso de apagada sem selo numa nuvem cifrada
+cifrado sem cofre
+não confere com o cofre
+às claras numa nuvem cifrada
+aviso de apagada que não confere
+{} {} da nuvem
+pasta {}
+documento {}
+mídia {}
+galeria de cabeçalhos e rodapés
+conteúdo diferente do nome
+(grande demais)
+chave inválida
+não é um arquivo da troca cifrada
+arquivo da troca cortado
+posição negativa
+arquivo da troca alterado

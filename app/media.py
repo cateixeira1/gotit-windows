@@ -156,7 +156,7 @@ class AudioController(QObject):
             return
         old = self.item
         self.stop()
-        digest = self.editor.playable_digest(item, "áudio")      # a cópia reconvertida no leitor isolado
+        digest = self.editor.playable_digest(item, "audio")      # a cópia reconvertida no leitor isolado
         if not digest:
             return
         self.item = item
@@ -225,7 +225,7 @@ class RecorderDialog(QDialog):
         self.rec.setProperty("primary", True)
         self.pause = QPushButton("Pausar")
         self.pause.setEnabled(False)
-        self.done = QPushButton(f"Inserir {model.words(getattr(parent, 'doc', None)).in_}")
+        self.done = QPushButton(model.words(getattr(parent, 'doc', None)).g("Inserir no documento", "Inserir na nota"))
         self.done.setEnabled(False)
         cancel = QPushButton("Cancelar")
         row.addWidget(self.rec)

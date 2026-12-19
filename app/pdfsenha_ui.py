@@ -55,14 +55,16 @@ def _muted(text: str) -> QLabel:
 
 
 class PdfPasswordDialog(QDialog):
-    def __init__(self, parent, what: str):
+    def __init__(self, parent, simple: bool):
         super().__init__(parent)
         self.setWindowTitle("Exportar como PDF com senha")
         self.password: str | None = None
         lay = QVBoxLayout(self)
-        lay.addWidget(_muted(f"O PDF {what} só vai abrir com esta senha, em qualquer leitor de PDF (Adobe, Edge, "
-                             "Chrome, iPhone). Usa a criptografia padrão de PDF (AES-256). Maiúsculas e minúsculas "
-                             "fazem diferença."))
+        lay.addWidget(_muted(
+            "O PDF da nota só vai abrir com esta senha, em qualquer leitor de PDF (Adobe, Edge, Chrome, iPhone). Usa a "
+            "criptografia padrão de PDF (AES-256). Maiúsculas e minúsculas fazem diferença." if simple else
+            "O PDF do documento só vai abrir com esta senha, em qualquer leitor de PDF (Adobe, Edge, Chrome, iPhone). Usa "
+            "a criptografia padrão de PDF (AES-256). Maiúsculas e minúsculas fazem diferença."))
         self.pw1, self.pw2 = NoCopyLineEdit(), NoCopyLineEdit()
         for e, ph in ((self.pw1, "Senha (12 ou mais caracteres)"), (self.pw2, "Repita a senha")):
             e.setPlaceholderText(ph)
@@ -122,7 +124,7 @@ class PdfPasswordDialog(QDialog):
         super().done(r)
 
 
-def ask(parent, what: str) -> str | None:
-    dlg = PdfPasswordDialog(parent, what)
+def ask(parent, simple: bool = False) -> str | None:
+    dlg = PdfPasswordDialog(parent, simple)
     dlg.exec()
     return dlg.password

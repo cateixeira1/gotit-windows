@@ -769,8 +769,14 @@ class _Writer:
                 p.alignment = aligns.get(numbers.get("alignment") or "center")
                 size = Pt(float(numbers.get("size") or 11))
                 fmt = numbers.get("format") or "n"
-                parts = {"n": ["PAGE"], "page": ["Página ", "PAGE"], "page_of": ["Página ", "PAGE", " de ", "NUMPAGES"],
+                # 0.7.0: "Página N de M" no idioma da interface, como na tela (model.page_number_text)
+                import i18n
+                one = i18n.tr("Página {}").split("{}")
+                two = i18n.tr("Página {} de {}").split("{}")
+                parts = {"n": ["PAGE"], "page": [one[0], "PAGE", one[1]],
+                         "page_of": [two[0], "PAGE", two[1], "NUMPAGES", two[2]],
                          "dash": ["– ", "PAGE", " –"], "slash": ["PAGE", "/", "NUMPAGES"]}.get(fmt, ["PAGE"])
+                parts = [x for x in parts if x]
                 for piece in parts:
                     if piece in ("PAGE", "NUMPAGES"):
                         _add_field(p, piece, size)

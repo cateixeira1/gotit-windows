@@ -21,6 +21,8 @@ import re
 import unicodedata
 from datetime import date
 
+from i18n import raw, tr
+
 MESES_ABREV = ("jan.", "fev.", "mar.", "abr.", "maio", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez.")
 MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
          "novembro", "dezembro")
@@ -480,10 +482,11 @@ def make_dialog(parent, quote: str, known: list[dict], window=None):
             ref = "".join(("<b>%s</b>" if b else "<i>%s</i>" if i else "%s") % h.escape(t) for t, b, i in reference_runs(src))
             page = self.page.text() if self.kind.currentData() == "direta" else ""
             if not any(v for k, v in src.items() if k != "tipo"):
-                self.preview.setText("<span style='color:#7B8794'>Preencha os campos: aqui aparece como a citação "
-                                     "e a referência vão ficar.</span>")
+                self.preview.setText(raw("<span style='color:#7B8794'>" + h.escape(tr(
+                    "Preencha os campos: aqui aparece como a citação e a referência vão ficar.")) + "</span>"))
                 return
-            self.preview.setText(f"<b>No texto:</b> {h.escape(call(src, page))}<br><b>Referência:</b> {ref}")
+            self.preview.setText(raw(f"<b>{h.escape(tr('No texto:'))}</b> {h.escape(call(src, page))}<br>"
+                                     f"<b>{h.escape(tr('Referência:'))}</b> {ref}"))
 
         def try_accept(self) -> None:
             src = self.collect()
@@ -491,9 +494,10 @@ def make_dialog(parent, quote: str, known: list[dict], window=None):
             if self.kind.currentData() == "direta" and not self.page.text().strip() and src["tipo"] in ("livro", "capitulo", "artigo"):
                 lack.append("Página do trecho")
             if lack:
-                W.QMessageBox.information(self, "Citação ABNT", "Para montar a citação e a referência, falta:\n\n• "
-                                          + "\n• ".join(lack) + "\n\n(Se não existir — por exemplo, a obra não tem "
-                                          "editora —, escreva “s. n.”; sem página, escreva “não paginado”.)")
+                W.QMessageBox.information(self, "Citação ABNT", raw(
+                    tr("Para montar a citação e a referência, falta:") + "\n\n• " + "\n• ".join(tr(x) for x in lack)
+                    + "\n\n" + tr("(Se não existir — por exemplo, a obra não tem editora —, escreva “s. n.”; sem "
+                                   "página, escreva “não paginado”.)")))
                 for key, label, _ in CAMPOS[src["tipo"]]:
                     if label.split(" (")[0] in lack:
                         self.fields[key].setFocus()
