@@ -10,8 +10,19 @@ name: Windows - pacote MSIX (teste)
 
 on:
   push:
-    branches: ["claude/idiomas-*", "claude/msix-*"]
-  workflow_dispatch: {}
+    branches: ["claude/idiomas-*", "claude/msix-*", "claude/loja-*"]
+  workflow_dispatch:
+    inputs:
+      # 1.0.0: com a identidade do Partner Center, gera também o pacote da Store (sem assinatura). Sem ela, só o de
+      # teste. Os valores também podem ficar nas variáveis do repositório STORE_IDENTITY_NAME e STORE_PUBLISHER.
+      identity_name:
+        description: "Identity Name do Partner Center (ex.: ColorSoftware.GotIt)"
+        required: false
+        default: ""
+      publisher:
+        description: "Publisher do Partner Center (CN=...)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -27,6 +38,8 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       OUT: ${{ github.workspace }}\msix-output
+      STORE_IDENTITY_NAME: ${{ inputs.identity_name || vars.STORE_IDENTITY_NAME }}
+      STORE_PUBLISHER: ${{ inputs.publisher || vars.STORE_PUBLISHER }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
         with:
@@ -50,6 +63,18 @@ jobs:
         run: |
           Start-Transcript -Path "$env:OUT\msix.log" | Out-Null
           & .\build\msix.ps1
+          $rc = $LASTEXITCODE
+          Stop-Transcript | Out-Null
+          exit $rc
+
+      - name: Gerar o pacote da Store (sem assinatura, identidade do Partner Center)
+        id: store
+        if: always() && steps.pack.outcome == 'success' && env.STORE_IDENTITY_NAME != '' && env.STORE_PUBLISHER != ''
+        shell: powershell
+        run: |
+          Start-Transcript -Path "$env:OUT\msix-store.log" | Out-Null
+          & .\build\msix.ps1 -Store -IdentityName "$env:STORE_IDENTITY_NAME" `
+            -Publisher "$env:STORE_PUBLISHER" -PublisherDisplayName "Color Software"
           $rc = $LASTEXITCODE
           Stop-Transcript | Out-Null
           exit $rc

@@ -1138,5 +1138,7 @@
  "“{}” na pasta da nuvem não é uma pasta comum (atalho ou ponto de montagem).": "„{}“ im Cloud-Ordner ist kein normaler Ordner (Verknüpfung oder Bereitstellungspunkt).",
  "“{}” não é uma fonte .ttf ou .otf.": "„{}“ ist keine .ttf- oder .otf-Schrift.",
  "“{}” não é uma fonte que o Windows consiga usar.": "„{}“ ist keine Schrift, die Windows verwenden kann.",
- "“{}” é grande demais para uma fonte (até 20 MB).": "„{}“ ist für eine Schrift zu groß (bis 20 MB)."
+ "“{}” é grande demais para uma fonte (até 20 MB).": "„{}“ ist für eine Schrift zu groß (bis 20 MB).",
+ "1 item ainda baixando da nuvem: entra na próxima rodada.": "1 Element wird noch aus der Cloud geladen: Es wird beim nächsten Durchgang synchronisiert.",
+ "{} itens ainda baixando da nuvem: entram na próxima rodada.": "{} Elemente werden noch aus der Cloud geladen: Sie werden beim nächsten Durchgang synchronisiert."
 }

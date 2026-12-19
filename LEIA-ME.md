@@ -11,6 +11,19 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 1.0.0 (lançamento na Microsoft Store: idiomas da 0.7.0 e nuvem revisada)
+- **Junta a 0.7.0 (cinco idiomas, abaixo) com a revisão da nuvem para o iPhone/iPad.** O workflow
+  "Windows - pacote MSIX (teste)" gera também o pacote da Store (sem assinatura) quando recebe a identidade do
+  Partner Center (campos do Run workflow ou as variáveis STORE_IDENTITY_NAME e STORE_PUBLISHER do repositório).
+- **Nuvem entre o Windows e o iPhone/iPad, revisada antes do lançamento:**
+  - Arquivo da nuvem que o programa da nuvem ainda não baixou (ou que está em uso) não é mais sobrescrito pela
+    versão deste computador: fica para a próxima rodada, e aí vale a regra de sempre (o mais novo vence, a outra
+    versão vira cópia de conflito). Antes, a edição feita no outro aparelho podia se perder.
+  - Ao ligar o cofre numa nuvem que estava às claras, as fotos e mídias que outro aparelho mandou chegam antes de
+    saírem da nuvem. Antes, elas eram tiradas da nuvem sem chegar a este computador.
+  - Os arquivos "só na nuvem" do OneDrive e do iCloud para Windows (espaços reservados da nuvem do Windows) são
+    aceitos como arquivos comuns. Atalhos e pontos de montagem continuam recusados.
+
 ### Novidades da 0.7.0 (idiomas e pacote da Microsoft Store)
 - **Got It! em cinco idiomas**: português, inglês, espanhol, alemão e chinês simplificado. Em Ajustes › Idioma, fica
   em "Automático (idioma do Windows)" ou num idioma escolhido; a mudança vale ao abrir o Got It! de novo. Num Windows

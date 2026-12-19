@@ -1138,5 +1138,7 @@
  "“{}” na pasta da nuvem não é uma pasta comum (atalho ou ponto de montagem).": "“{}” en la carpeta de la nube no es una carpeta común (acceso directo o punto de montaje).",
  "“{}” não é uma fonte .ttf ou .otf.": "“{}” no es una fuente .ttf u .otf.",
  "“{}” não é uma fonte que o Windows consiga usar.": "“{}” no es una fuente que Windows pueda usar.",
- "“{}” é grande demais para uma fonte (até 20 MB).": "“{}” es demasiado grande para una fuente (hasta 20 MB)."
+ "“{}” é grande demais para uma fonte (até 20 MB).": "“{}” es demasiado grande para una fuente (hasta 20 MB).",
+ "1 item ainda baixando da nuvem: entra na próxima rodada.": "1 elemento todavía descargándose de la nube: se sincronizará en la próxima ronda.",
+ "{} itens ainda baixando da nuvem: entram na próxima rodada.": "{} elementos todavía descargándose de la nube: se sincronizarán en la próxima ronda."
 }

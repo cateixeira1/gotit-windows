@@ -200,6 +200,7 @@ class Result:
     rejected: list = field(default_factory=list)
     received_ids: set = field(default_factory=set)
     exchange_changed: bool = False
+    waiting: int = 0                     # 1.0.0: itens da nuvem que não deu para ler nesta rodada (ainda baixando)
     at: float = 0.0
 
 
@@ -440,6 +441,8 @@ class Sync:
         """(carimbo, dados ou None se apagado). ValueError se não conferir."""
         if not store_mod._plain_file(path) or path.stat().st_size > MAX_ITEM:
             raise ValueError("arquivo estranho ou grande demais")
+        if path.stat().st_size == 0:
+            raise OSError("empty")   # 1.0.0: arquivo vazio, ainda sendo gravado ou baixado: fica para a próxima rodada
         item = json.loads(path.read_bytes().decode("utf-8"))
         if not (isinstance(item, dict) and item.get("format") == ITEM_FORMAT and item.get("version") == VERSION
                 and item.get("kind") == kind and item.get("id") == item_id):
@@ -634,7 +637,13 @@ class Sync:
             if cloud_changed:
                 try:
                     stamp, data = self._read_item(kind, item_id, path, allow_plain)
-                except (OSError, ValueError, UnicodeDecodeError):
+                except OSError:
+                    # 1.0.0: arquivo que o programa da nuvem ainda não baixou (só na nuvem, sem internet) ou que está
+                    # em uso. Antes caía em "mudou só aqui" e a versão daqui sobrescrevia a do outro aparelho sem
+                    # cópia de conflito. Agora o item fica para a próxima rodada, sem combinar nada.
+                    res.waiting += 1
+                    continue
+                except (ValueError, UnicodeDecodeError):
                     st.restore_rejected.append(f"{'documento' if kind == 'note' else 'pasta'} {item_id[:40]!r} da nuvem")
                     cloud_changed = False
                     stamp = None
@@ -733,10 +742,15 @@ class Sync:
                 elif isinstance(item, dict) and item.get("gone") is True and "sealed" not in item \
                         and isinstance(item.get("stamp"), str) and 0 < len(item["stamp"]) <= 40:
                     self._write_item(kind, item_id, item["stamp"], None)    # aviso de apagada: selado (0.6.2)
+        # 1.0.0: antes de tirar as mídias às claras, recebe as que ainda faltam aqui (fotos de outro aparelho sem
+        # cofre, que ainda não chegaram). Antes elas eram apagadas da nuvem sem chegar a lugar nenhum.
+        self._media(res)
         self.full_done = False                         # _media manda as mídias cifradas logo em seguida
+        used = st.used_assets()
         media = self.root / MEDIA
         for p in media.glob("*/*"):
-            if store_mod.ASSET_NAME.match(p.name) and store_mod._plain_file(p):
+            m = store_mod.ASSET_NAME.match(p.name)
+            if m and store_mod._plain_file(p) and (st.asset_path(m.group(1)) or m.group(1) not in used):
                 p.unlink(missing_ok=True)
 
     def _push_keyfile(self) -> None:
@@ -831,7 +845,7 @@ class Sync:
             before = set(self.missing)
             st._restore_assets(self.root / MEDIA, before)
             self.missing = {d for d in before if not st.asset_path(d)}
-            res.media_received = len(before) - len(self.missing)
+            res.media_received += len(before) - len(self.missing)
         res.media_waiting = len(self.missing)
 
 

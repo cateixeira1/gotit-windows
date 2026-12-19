@@ -1138,5 +1138,7 @@
  "“{}” na pasta da nuvem não é uma pasta comum (atalho ou ponto de montagem).": "“{}” in the cloud folder is not an ordinary folder (shortcut or mount point).",
  "“{}” não é uma fonte .ttf ou .otf.": "“{}” is not a .ttf or .otf font.",
  "“{}” não é uma fonte que o Windows consiga usar.": "“{}” is not a font Windows can use.",
- "“{}” é grande demais para uma fonte (até 20 MB).": "“{}” is too large for a font (up to 20 MB)."
+ "“{}” é grande demais para uma fonte (até 20 MB).": "“{}” is too large for a font (up to 20 MB).",
+ "1 item ainda baixando da nuvem: entra na próxima rodada.": "1 item still downloading from the cloud: it will sync in the next round.",
+ "{} itens ainda baixando da nuvem: entram na próxima rodada.": "{} items still downloading from the cloud: they will sync in the next round."
 }

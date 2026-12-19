@@ -1138,5 +1138,7 @@
  "“{}” na pasta da nuvem não é uma pasta comum (atalho ou ponto de montagem).": "云盘文件夹中的“{}”不是普通文件夹（快捷方式或装入点）。",
  "“{}” não é uma fonte .ttf ou .otf.": "“{}”不是 .ttf 或 .otf 字体。",
  "“{}” não é uma fonte que o Windows consiga usar.": "“{}”不是 Windows 可用的字体。",
- "“{}” é grande demais para uma fonte (até 20 MB).": "“{}”作为字体太大（最大 20 MB）。"
+ "“{}” é grande demais para uma fonte (até 20 MB).": "“{}”作为字体太大（最大 20 MB）。",
+ "1 item ainda baixando da nuvem: entra na próxima rodada.": "还有 1 项正在从云盘下载，将在下一轮同步。",
+ "{} itens ainda baixando da nuvem: entram na próxima rodada.": "还有 {} 项正在从云盘下载，将在下一轮同步。"
 }

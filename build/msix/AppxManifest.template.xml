@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Manifesto do pacote MSIX do Got It! (0.7.0). O build/msix.ps1 troca os @VALORES@.
+  Manifesto do pacote MSIX do Got It! (1.0.0). O build/msix.ps1 troca os @VALORES@.
   Para a Microsoft Store, Identity Name, Publisher e PublisherDisplayName vêm do Partner Center
   (Gerenciamento de produto > Identidade do produto) e precisam ser idênticos.
   Idiomas: a Store lista os idiomas declarados em <Resources> como "idiomas aceitos pelo pacote"

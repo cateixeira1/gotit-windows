@@ -115,6 +115,7 @@ ASSET_EXTENSIONS = {"", ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif"
                     ".m4a", ".mp3", ".wav", ".aac", ".wma", ".ogg", ".flac", ".opus"}
 _ID = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$")
 _REPARSE_POINT = 0x400                 # FILE_ATTRIBUTE_REPARSE_POINT (atalhos de pasta, links)
+_CLOUD_TAG, _CLOUD_TAG_MASK = 0x9000001A, 0xFFFF0FFF   # IO_REPARSE_TAG_CLOUD..CLOUD_F (OneDrive, iCloud)
 
 
 def _valid_id(value) -> bool:
@@ -129,7 +130,12 @@ def _not_link(path: Path) -> bool:
     import stat as _stat
     if _stat.S_ISLNK(st.st_mode):
         return False
-    return not (getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
+    if getattr(st, "st_file_attributes", 0) & _REPARSE_POINT:
+        # 1.0.0: OneDrive e iCloud para Windows guardam os arquivos e pastas como "espaços reservados" da API de
+        # arquivos na nuvem do Windows, que são pontos de nova análise com a marca IO_REPARSE_TAG_CLOUD(_1.._F).
+        # Não são atalhos nem pontos de montagem: são aceitos. Os outros (links, junções) continuam recusados.
+        return (getattr(st, "st_reparse_tag", 0) & _CLOUD_TAG_MASK) == _CLOUD_TAG
+    return True
 
 
 def _plain_file(path: Path) -> bool:

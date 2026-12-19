@@ -147,6 +147,9 @@ class CloudSync(QObject):
         if self.last.media_waiting:
             parts.append(trn(self.last.media_waiting, "1 mídia ainda chegando pela nuvem.",
                              "{} mídias ainda chegando pela nuvem."))
+        if getattr(self.last, "waiting", 0):
+            parts.append(trn(self.last.waiting, "1 item ainda baixando da nuvem: entra na próxima rodada.",
+                             "{} itens ainda baixando da nuvem: entram na próxima rodada."))
         if self.last.rejected:
             parts.append(trn(len(self.last.rejected),
                              "1 item da nuvem recusado por não conferir (formato, tamanho ou cifra).",

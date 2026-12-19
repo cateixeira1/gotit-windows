@@ -26,7 +26,9 @@ import core
 
 
 def _app_id() -> None:
-    if sys.platform == "win32":
+    # 1.0.0: no pacote da Microsoft Store o Windows já dá ao processo a identidade do pacote (família!GotIt);
+    # trocar por outra quebra o fixar na barra de tarefas e no Iniciar (como no Prumo PDF).
+    if sys.platform == "win32" and not core.is_packaged():
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(core.APP_USER_MODEL_ID)
@@ -69,6 +71,7 @@ def self_test(report: str) -> int:
         import hardening
         result["checks"]["hardening"] = hardening.status()
         result["checks"]["data_dir"] = str(core.default_data_dir())
+        result["checks"]["packaged"] = core.is_packaged()
         app = make_app([sys.argv[0], "-platform", "offscreen"] if sys.platform != "win32" else hardening.qt_argv())
         import tempfile
         import theme

@@ -20,7 +20,7 @@ function Fail($m) { Write-Host "ERRO: $m" -ForegroundColor Red; exit 1 }
 
 if (-not (Test-Path "dist\GotIt\GotIt.exe")) { Fail "Rode antes o build\build.ps1 (falta dist\GotIt)." }
 
-# versão: 0.7.0 (do instalador) -> 0.7.0.0 (o MSIX exige quatro partes)
+# versão: 1.0.0 (do instalador) -> 1.0.0.0 (o MSIX exige quatro partes)
 $iss = Get-Content "build\GotIt.iss" -Raw
 if ($iss -notmatch '#define AppVersion "(\d+)\.(\d+)\.(\d+)"') { Fail "Não achei a versão em build\GotIt.iss." }
 $Version = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
