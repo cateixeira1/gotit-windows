@@ -132,3 +132,30 @@ não é um arquivo da troca cifrada
 arquivo da troca cortado
 posição negativa
 arquivo da troca alterado
+REFERÊNCIAS
+júnior
+março
+“” (Sobrenome, 2000, p. 00)
+# Nomes dos reconhecedores de escrita à mão do Windows, em vários idiomas (handwriting._KEYS)
+Portugu
+Brasil
+Brazil
+English
+Englisch
+Inglés
+Español
+Spanish
+Spanisch
+Deutsch
+German
+Alemán
+Chinese
+Chinesisch
+Chino
+# Revisor com a interface em outro idioma (já está em inglês, para o modelo)
+You are a careful proofreader. Correct each sentence in the language it is written in.
+# Caracteres de conta (escrita à mão) e pedaços de HTML
+0123456789.,+-−–*/×÷:=^()xX
+<b>Got It!</b>
+# Pasta em Documentos onde vão os PDFs para o Prumo (nome fixo, igual em qualquer idioma)
+Got It — PDFs

@@ -267,8 +267,8 @@ def page_number_text(fmt: str, number: int, total: int) -> str:
 
 
 def generic_folder_name(existing: list[str]) -> str:
-    from i18n import all_translations, trf
     """"Pasta N": N = maior número já usado num nome genérico + 1 (sem preencher lacunas)."""
+    from i18n import all_translations, trf
     highest = 0
     for name in existing:
         parts = name.strip().split()

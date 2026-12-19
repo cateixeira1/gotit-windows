@@ -363,7 +363,7 @@ def make_dialog(parent, quote: str, known: list[dict], window=None):
             for src in known:
                 self.known.addItem(reference_text(src)[:90], src)
             if known:
-                top.addRow("Fonte", self.known)
+                top.addRow("Fonte da citação", self.known)
             self.tipo = W.QComboBox()
             for key, title in TIPOS:
                 self.tipo.addItem(title, key)
