@@ -11,6 +11,22 @@ App de documentos e notas da Color Software para Windows 10 e 11, irmão do Got 
 O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os testes rodando antes. Só a branch `main` publica a "última versão" na página Releases; as versões de teste das outras branches ficam em **Actions** › a execução › **Artifacts** › `instalador` (pede login no GitHub). Para gerar no próprio computador, dê dois cliques em **GERAR_INSTALADOR.bat**.
 
 
+### Novidades da 0.7.0 (idiomas e pacote da Microsoft Store)
+- **Got It! em cinco idiomas**: português, inglês, espanhol, alemão e chinês simplificado. Em Ajustes › Idioma, fica
+  em "Automático (idioma do Windows)" ou num idioma escolhido; a mudança vale ao abrir o Got It! de novo. Num Windows
+  em outro idioma (francês, por exemplo), o automático abre em inglês. Tudo da tela é traduzido: menus, barras, dicas
+  dos botões, janelas, avisos, a lista, a Teia, o assistente e a revisão do texto. A data por extenso da assinatura e
+  os números de página seguem o idioma. O assistente responde no idioma da tela, e a transcrição começa nele.
+- **Fica em português de propósito**: o que a citação ABNT põe no documento (a norma é brasileira) e o que você
+  escreveu (títulos, textos, nomes de pastas).
+- **Pacote MSIX de teste** (para a Microsoft Store): Actions › "Windows - pacote MSIX (teste)" › Artifacts ›
+  `msix-resultados`. Para instalar no seu computador: clique com o botão direito em `GotIt_teste.cer` › Instalar
+  certificado › Máquina local › "Pessoas Confiáveis"; depois dê dois cliques no `.msix`. A conferência automática
+  do pacote fica em `msix-check.txt` (nuvens encontradas, onde a biblioteca foi criada, o que sobra ao desinstalar).
+- **Atenção no pacote MSIX**: o Windows guarda a biblioteca do Got It! instalado pela Store numa pasta só do pacote
+  e apaga essa pasta quando o app é desinstalado. Antes de desinstalar, use a nuvem ou Ajustes › Cópia de segurança.
+- Correção: fechar a janela de gravação de áudio pelo X ou pelo Esc dava erro.
+
 ### Novidades da 0.6.5 (segurança)
 - **Desconectar o Prumo PDF vale para sempre, também pela nuvem.** A desconexão fica guardada (cifrada) no registro das
   conexões. Antes, quem tivesse acesso à conta da nuvem podia repor uma cópia antiga desse registro e o Prumo

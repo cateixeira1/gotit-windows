@@ -126,6 +126,9 @@ def self_test(report: str) -> int:
             except Exception as e:
                 result["checks"][name] = f"ausente: {type(e).__name__}"
         result["checks"]["sandbox"] = sandbox_check()
+        import nuvem                     # 0.7.0: nuvens que Ajustes › Nuvem enxerga (o CI do MSIX compara com e sem pacote)
+        result["checks"]["clouds"] = [[name, str(path)] for name, path in nuvem.cloud_folders()]
+        result["checks"]["packaged"] = core.is_packaged()
         import safehtml
         result["checks"]["paste_blocks_files"] = safehtml.self_check()
         # As bibliotecas nativas têm que abrir com a busca de DLLs restrita (sem o PATH): se uma delas

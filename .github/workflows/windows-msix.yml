@@ -1,0 +1,161 @@
+name: Windows - pacote MSIX (teste)
+
+# 0.7.0: gera o MSIX de teste (o mesmo roteiro do Prumo PDF), instala no runner e confere, dentro do pacote:
+#  - o self-test (bibliotecas, leitor isolado no AppContainer, catálogos dos 5 idiomas, traduções do Qt);
+#  - as nuvens que Ajustes › Nuvem enxerga (pastas falsas de OneDrive, Google Drive, iCloud e Dropbox,
+#    comparadas com o GotIt.exe fora do pacote);
+#  - onde fica a biblioteca: o Windows guarda o que um app empacotado cria em AppData numa pasta só do pacote
+#    (learn.microsoft.com/windows/msix/desktop/flexible-virtualization) e apaga essa pasta ao desinstalar.
+# Roda sozinho nas branches claude/idiomas-* e pelo botão Run workflow. Nada daqui vai para a página de versões.
+
+on:
+  push:
+    branches: ["claude/idiomas-*", "claude/msix-*"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-msix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: utf-8
+      OUT: ${{ github.workspace }}\msix-output
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Montar o aplicativo (PyInstaller, sem testes)
+        id: build
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:OUT" | Out-Null
+          & .\build\build.ps1 -CI *>&1 | Tee-Object -FilePath "$env:OUT\build.log"
+          exit $LASTEXITCODE
+
+      - name: Gerar o pacote MSIX de teste
+        id: pack
+        shell: powershell
+        run: |
+          & .\build\msix.ps1 *>&1 | Tee-Object -FilePath "$env:OUT\msix.log"
+          exit $LASTEXITCODE
+
+      - name: Instalar o pacote e conferir (self-test, nuvens, pasta de dados, desinstalar)
+        id: smoke
+        if: always() && steps.pack.outcome == 'success'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $log = "$env:OUT\msix-check.txt"
+          function Say($t) { $t | Tee-Object -Append -FilePath $log }
+          $fail = @()
+
+          # nuvens falsas, como as que os aplicativos de cada nuvem criam
+          $home_ = $env:USERPROFILE
+          $od = Join-Path $home_ "OneDrive - Teste"
+          $dbx = Join-Path $env:RUNNER_TEMP "DropboxFalso"
+          foreach ($d in @($od, (Join-Path $home_ "My Drive"), (Join-Path $home_ "iCloudDrive"), $dbx, "$env:LOCALAPPDATA\Dropbox")) {
+            New-Item -ItemType Directory -Force $d | Out-Null
+          }
+          $info = @{ personal = @{ path = $dbx } } | ConvertTo-Json
+          [System.IO.File]::WriteAllText("$env:LOCALAPPDATA\Dropbox\info.json", $info, (New-Object System.Text.UTF8Encoding($false)))
+          $env:OneDrive = $od
+          [Environment]::SetEnvironmentVariable("OneDrive", $od, "User")
+
+          # 1. fora do pacote (referência)
+          $outRep = Join-Path $env:TEMP "gotit_fora.json"
+          $p = Start-Process -FilePath "dist\GotIt\GotIt.exe" -ArgumentList "--self-test", "`"$outRep`"" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill() }
+          $fora = if (Test-Path $outRep) { Get-Content $outRep -Raw | ConvertFrom-Json } else { $null }
+          Say "Nuvens fora do pacote: $(($fora.checks.clouds | ForEach-Object { $_ -join ' = ' }) -join ' | ')"
+
+          # 2. instalar o pacote
+          Import-Certificate -FilePath dist\msix\GotIt_teste.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          $msix = (Get-ChildItem dist\msix\*_teste.msix | Select-Object -First 1).FullName
+          Add-AppxPackage -Path $msix
+          $pkg = Get-AppxPackage -Name GotIt.Teste
+          if (-not $pkg) { Say "ERRO: o pacote não instalou."; exit 1 }
+          $pfn = $pkg.PackageFamilyName
+          $pkgData = "$env:LOCALAPPDATA\Packages\$pfn"
+          Say "Instalado: $($pkg.PackageFullName) em $($pkg.InstallLocation)"
+
+          # 3. self-test dentro do pacote (o relatório vai para a pasta temporária; com o pacote, ela pode
+          #    ficar na pasta privada dele: procura nos dois lugares)
+          $name = "gotit_pacote.json"
+          Invoke-CommandInDesktopPackage -PackageFamilyName $pfn -AppId GotIt `
+            -Command "$($pkg.InstallLocation)\GotIt.exe" -Args "--self-test `"$env:TEMP\$name`""
+          $end = (Get-Date).AddSeconds(240); $rep = $null
+          while (-not $rep -and (Get-Date) -lt $end) {
+            Start-Sleep -Seconds 3
+            $rep = @("$env:TEMP\$name") + @(Get-ChildItem $pkgData -Recurse -Filter $name -ErrorAction SilentlyContinue | ForEach-Object FullName) |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $rep) { Say "ERRO: o app empacotado não gerou o relatório em 240 s."; $fail += "self-test" }
+          else {
+            Say "Relatório do self-test gravado em: $rep"
+            Copy-Item $rep "$env:OUT\selftest-pacote.json"
+            $r = Get-Content $rep -Raw | ConvertFrom-Json
+            Say "self-test ok: $($r.ok); packaged: $($r.checks.packaged); data_dir: $($r.checks.data_dir)"
+            Say "leitor isolado: $($r.checks.sandbox | ConvertTo-Json -Compress)"
+            Say "idiomas: $($r.checks.locales | ConvertTo-Json -Compress); traduções do Qt: $($r.checks.qt_translations)"
+            Say "Nuvens no pacote: $(($r.checks.clouds | ForEach-Object { $_ -join ' = ' }) -join ' | ')"
+            if (-not $r.ok) { $fail += "self-test no pacote não passou" }
+            if ($r.checks.packaged -ne $true) { $fail += "o app não se viu dentro do pacote" }
+            $names = @($r.checks.clouds | ForEach-Object { $_[0] })
+            foreach ($c in @("OneDrive", "Google Drive", "iCloud Drive", "Dropbox")) {
+              if ($names -notcontains $c) { $fail += "nuvem não detectada no pacote: $c" }
+            }
+          }
+
+          # 4. abrir o app de verdade dentro do pacote e ver onde a biblioteca foi criada
+          $real = "$env:LOCALAPPDATA\Color Software\Got It"
+          Remove-Item $real -Recurse -Force -ErrorAction SilentlyContinue
+          Invoke-CommandInDesktopPackage -PackageFamilyName $pfn -AppId GotIt -Command "$($pkg.InstallLocation)\GotIt.exe"
+          Start-Sleep -Seconds 40
+          Get-Process GotIt -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          $virt = Get-ChildItem $pkgData -Recurse -Filter gotit.sqlite -ErrorAction SilentlyContinue | Select-Object -First 1
+          Say "Biblioteca na pasta real ($real): $(Test-Path "$real\gotit.sqlite")"
+          Say "Biblioteca na pasta do pacote: $(if ($virt) { $virt.FullName } else { 'não' })"
+          if (-not $virt -and -not (Test-Path "$real\gotit.sqlite")) { $fail += "a biblioteca não foi criada" }
+
+          # 5. desinstalar: a pasta do pacote (com a biblioteca) some?
+          Remove-AppxPackage -Package $pkg.PackageFullName
+          Start-Sleep -Seconds 5
+          Say "Depois de desinstalar, pasta do pacote existe: $(Test-Path $pkgData)"
+          Say "Depois de desinstalar, biblioteca na pasta real: $(Test-Path "$real\gotit.sqlite")"
+          if ($fail) { Say "FALHAS: $($fail -join '; ')"; exit 1 }
+          Say "Conferência do pacote: OK"
+
+      - name: App Certification Kit (Store)
+        if: always() && steps.pack.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 40
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Continue"
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          $msix = (Get-ChildItem dist\msix\*_teste.msix | Select-Object -First 1).FullName
+          & $kit reset
+          & $kit test -appxpackagepath $msix -reportoutputpath "$env:OUT\appcert-report.xml"
+          "appcert exit code: $LASTEXITCODE" | Tee-Object -FilePath "$env:OUT\appcert.log"
+
+      - name: Guardar os resultados
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4   # v5.0.0
+        with:
+          name: msix-resultados
+          path: |
+            dist/msix/*.msix
+            dist/msix/*.cer
+            msix-output/**
+            build/work/msix_stage/AppxManifest.xml
+          if-no-files-found: warn
+          retention-days: 30

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "Got It!"
-APP_VERSION = "0.6.5"
+APP_VERSION = "0.7.0"
 APP_USER_MODEL_ID = "ColorSoftware.GotIt"
 ORG_NAME = "Color Software"
 SETTINGS_APP = "Got It"
@@ -22,6 +22,21 @@ def resource_dir() -> Path:
 
 def asset_path(*parts: str) -> Path:
     return resource_dir().joinpath("assets", *parts)
+
+
+def is_packaged() -> bool:
+    """True quando o Got It! roda instalado pelo pacote MSIX (Microsoft Store). Nesse caso o Windows guarda o
+    que o app cria em AppData numa pasta só do pacote, apagada quando o app é desinstalado."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        length = ctypes.c_uint32(0)
+        # APPMODEL_ERROR_NO_PACKAGE (15700) = processo fora de pacote; ERROR_INSUFFICIENT_BUFFER (122) = em pacote
+        rc = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None)
+        return rc == 122
+    except (AttributeError, OSError):
+        return False
 
 
 def default_data_dir() -> Path:
