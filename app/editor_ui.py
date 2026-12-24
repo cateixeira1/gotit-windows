@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGrid
                                QSlider, QToolButton, QVBoxLayout, QWidget, QWidgetAction, QWidgetItem)
 
 import icons
-from i18n import tr
+from i18n import raw, tr
 import model
 import theme
 import textfmt
@@ -596,6 +596,7 @@ class ToolsPanel(QScrollArea):
             b = QToolButton()
             b.setIcon(swatch_icon(c))
             b.setIconSize(QSize(20, 20))
+            b.setFixedWidth(28)              # as 8 cores cabem na largura do painel (a última saía cortada)
             b.setToolTip("Cor do traço")
             b.clicked.connect(lambda _=False, v=c: ed.set_ink_color(v))
             b.setProperty("color", c)
@@ -705,6 +706,30 @@ class ToolsPanel(QScrollArea):
             pg.append(t)
         grid(pg)
         lay.addStretch(1)
+        self._wrap_checks()
+
+    def _wrap_checks(self) -> None:
+        """Opções mais largas que o painel (em alguns idiomas) quebram em duas linhas. Sem barra de rolagem
+        horizontal, um item largo demais empurrava todo o conteúdo para fora da borda direita."""
+        m = self.widget().layout().contentsMargins()
+        self.verticalScrollBar().ensurePolished()
+        room = self.maximumWidth() - self.verticalScrollBar().sizeHint().width() - m.left() - m.right()
+        for box in (self.whole, self.recognize, self.handwriting, self.equations):
+            box.ensurePolished()
+            text = box.text()
+            extra = box.sizeHint().width() - room
+            if extra <= 0:
+                continue
+            fm = box.fontMetrics()
+            limit = fm.horizontalAdvance(text) - extra
+            lines = [""]
+            for word in text.split(" "):
+                joined = f"{lines[-1]} {word}".strip()
+                if lines[-1] and fm.horizontalAdvance(joined) > limit:
+                    lines.append(word)
+                else:
+                    lines[-1] = joined
+            box.setText(raw("\n".join(lines)))
 
     IMPORT_FONT = "Importar fonte (.ttf, .otf)…"
 
