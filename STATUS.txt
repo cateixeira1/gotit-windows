@@ -1,0 +1,7 @@
+﻿commit=29a79d4d51358c4fc43cc35d9ee8c2dc2b3191a1
+build=success
+test=success
+frozen=success
+screenshots=success
+ref=claude/loja-1.0.0-painel
+done=2026-12-24T18:18:14+00:00

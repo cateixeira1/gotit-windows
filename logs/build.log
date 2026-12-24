@@ -1,0 +1,218 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261224180716
+Username: runnervm8z2it\runneradmin
+RunAs User: runnervm8z2it\runneradmin
+Configuration Name: 
+Machine: runnervm8z2it (Microsoft Windows NT 10.0.26100.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command . 'D:\a\_temp\9489b675-f96e-4cf0-8594-d75b3fd1aa5d.ps1'
+Process ID: 5208
+PSVersion: 5.1.26100.34029
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.34029
+BuildVersion: 10.0.26100.34029
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+==> Verificando o uv (gerenciador de Python)
+Instalando o uv 0.11.32...
+uv 0.11.32 (3010295ae 2026-07-23 x86_64-pc-windows-msvc)
+
+==> Preparando o ambiente Python 3.12
+
+
+
+==> Empacotando o aplicativo
+
+
+==> Conferindo o pacote
+{
+  "version": "1.0.0",
+  "ok": true,
+  "checks": {
+    "hardening": {
+      "release": true,
+      "qt_vars_removed": [
+        "QML2_IMPORT_PATH"
+      ],
+      "dll_search_restricted": true,
+      "image_load_policy": true
+    },
+    "data_dir": "C:\\Users\\runneradmin\\AppData\\Local\\Color Software\\Got It",
+    "packaged": false,
+    "fonts": [
+      "Caveat",
+      "Caveat",
+      "Indie Flower",
+      "Kalam",
+      "Patrick Hand"
+    ],
+    "fts5": true,
+    "vault": true,
+    "qt_translations": true,
+    "locales": {
+      "en": 1142,
+      "es": 1142,
+      "de": 1142,
+      "zh-CN": 1142
+    },
+    "pdfium": 8149,
+    "multimedia": true,
+    "docx": true,
+    "mathink": [
+      "1+1="
+    ],
+    "mathsolve": true,
+    "windows_handwriting": [
+      "Microsoft English (US) Handwriting Recognizer",
+      "Microsoft English (Canada) Handwriting Recognizer"
+    ],
+    "litert_lm": true,
+    "faster_whisper": true,
+    "av": true,
+    "winrt.windows.ui.input.inking": true,
+    "onnx_telemetry_off": true,
+    "sandbox": {
+      "level": "appcontainer",
+      "image": [
+        40,
+        30
+      ],
+      "docx": true,
+      "pdf": [
+        100,
+        150
+      ],
+      "probe": {
+        "read": {
+          "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\gotit-conferencia-9quj75nh\\segredo.txt": "PermissionError: [Errno 13] Permission denied: 'C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\gotit-conferencia-9quj75nh\\\\segredo.txt'"
+        },
+        "level": "appcontainer",
+        "write": "PermissionError: [Errno 13] Permission denied: 'C:\\\\Users\\\\runneradmin\\\\gotit-leitor-teste-4120.txt'",
+        "list": "PermissionError: [WinError 5] Access is denied: 'C:\\\\Users\\\\runneradmin'",
+        "network": "PermissionError: [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions",
+        "process": "PermissionError: [Errno 13] Permission denied: 'nul'",
+        "temp_write": "FileNotFoundError: [Errno 2] No such file or directory: 'C:\\\\Users\\\\runneradmin\\\\AppData\\\\Local\\\\Packages\\\\colorsoftware.gotit.leitor\\\\AC\\\\Temp\\\\gotit-troca\\\\tmpnb5bxkth'",
+        "appcontainer": true,
+        "integrity": 4096
+      },
+      "isolated": true,
+      "ok": true,
+      "status": {
+        "batch": {
+          "level": "appcontainer",
+          "starts": 1,
+          "crashes": 1,
+          "errors": [
+            "appcontainer: SandboxTimeout('A leitura deste arquivo passou do tempo e foi interrompida.')"
+          ],
+          "last_failure": "ping: "
+        }
+      }
+    },
+    "clouds": [],
+    "paste_blocks_files": true
+  }
+}
+Pacote: 475.4 MB em 1111 arquivos
+    62.5 MB  _internal\ctranslate2\ctranslate2.dll
+    50.4 MB  _internal\litert_lm\litert-lm.dll
+    22.4 MB  _internal\onnxruntime\capi\onnxruntime_pybind11_state.pyd
+    21.6 MB  _internal\onnxruntime\capi\onnxruntime.dll
+    21.6 MB  _internal\libx265-217-2e0e7b68fcae2b35c80284fe8b149b78.dll
+    19.6 MB  _internal\numpy.libs\libscipy_openblas64_-4e39871015dc1470c682dc512497ee22.dll
+    18.7 MB  _internal\av.libs\avcodec-63-2756d4fffb772585dcdece87427716a4.dll
+    17.1 MB  _internal\litert_lm\dxcompiler.dll
+    13.5 MB  _internal\PySide6\avcodec-63.dll
+    12.5 MB  GotIt.exe
+    12.2 MB  _internal\av.libs\libx265-ee9d492f3fb55d0a3b564bb1bf4f6822.dll
+    10.0 MB  _internal\PySide6\Qt6Core.dll
+     9.8 MB  _internal\cryptography\hazmat\bindings\_rust.pyd
+     9.3 MB  _internal\PySide6\Qt6Gui.dll
+     7.5 MB  _internal\PIL\_avif.cp312-win_amd64.pyd
+     7.5 MB  _internal\tokenizers\tokenizers.pyd
+     7.5 MB  _internal\pypdfium2_raw\pdfium.dll
+     7.4 MB  _internal\av.libs\libSvtAv1Enc-7a2b2046575991edd70ef501ca085458.dll
+     7.1 MB  _internal\pikepdf.libs\qpdf30-14efc7eef6c9cae2095b94960308fa11.dll
+     6.6 MB  _internal\libcrypto-3-x64.dll
+     6.6 MB  _internal\python312.dll
+     6.2 MB  _internal\PySide6\Qt6Widgets.dll
+     5.7 MB  _internal\av.libs\avfilter-12-87c7677b784d3ea4ecceb3e6cae9c9f1.dll
+     5.0 MB  _internal\libcrypto-3.dll
+     4.7 MB  _internal\PySide6\QtWidgets.pyd
+     3.9 MB  _internal\lxml\etree.cp312-win_amd64.pyd
+     3.8 MB  _internal\PySide6\QtGui.pyd
+     3.7 MB  _internal\numpy\_core\_multiarray_umath.cp312-win_amd64.pyd
+     3.4 MB  _internal\PySide6\QtCore.pyd
+     2.8 MB  _internal\av.libs\avformat-63-e8c4f8fc30664f2b7e85dcc683bd4b0d.dll
+     2.7 MB  _internal\PySide6\avformat-63.dll
+     2.5 MB  _internal\PIL\_imaging.cp312-win_amd64.pyd
+     2.5 MB  _internal\av.libs\libstdc++-6-7ad22040206bf70776b13a24ec3f87b2.dll
+     2.5 MB  _internal\libstdc++-6-5a48b730593dccfc96ec866a41503db3.dll
+     2.5 MB  _internal\av.libs\libvpx-1-dd81d2b55a771749d485047772201cc1.dll
+     2.2 MB  _internal\av.libs\libx264-165-0f71f37cf3f3ee0e2ecac2b06829e9ff.dll
+     2.1 MB  _internal\libheif-4b43c3b67a78628d49f433321cfa382f.dll
+     2.1 MB  _internal\av.libs\libdav1d-5469d6ef7baf7426269a9483c24587b7.dll
+     2.0 MB  _internal\av.libs\swscale-10-9af0a10ad7003982e48548ff39e98465.dll
+     1.7 MB  _internal\lxml\objectify.cp312-win_amd64.pyd
+     1.7 MB  _internal\PySide6\Qt6Network.dll
+     1.6 MB  _internal\av.libs\libvmaf-e1698aa5c58a07400697833b5f19b0a3.dll
+     1.5 MB  _internal\ctranslate2\libiomp5md.dll
+     1.5 MB  _internal\sqlite3.dll
+     1.4 MB  _internal\litert_lm\dxil.dll
+     1.4 MB  _internal\PySide6\Qt6Multimedia.dll
+     1.3 MB  _internal\ucrtbase.dll
+     1.3 MB  _internal\base_library.zip
+     1.2 MB  _internal\libssl-3-x64.dll
+     1.2 MB  _internal\PySide6\swscale-10.dll
+     1.2 MB  _internal\faster_whisper\assets\silero_vad_v6.onnx
+     1.1 MB  _internal\pikepdf\_core.cp312-win_amd64.pyd
+     1.1 MB  _internal\PySide6\avutil-61.dll
+     1.1 MB  _internal\av.libs\avutil-61-e540ec7976bbd26a4a94dc737be3001c.dll
+     1.1 MB  _internal\av.libs\libiconv-2-5e7e51fe6a6e182df6c9f30f41700345.dll
+     1.1 MB  _internal\unicodedata.pyd
+     1.0 MB  _internal\PySide6\QtNetwork.pyd
+     1.0 MB  _internal\PySide6\plugins\platforms\qwindows.dll
+     0.9 MB  _internal\PySide6\plugins\imageformats\qtiff.dll
+     0.9 MB  _internal\libde265-0-e5ea0237bf93c75d8d0228449f8b0782.dll
+
+  MB Pasta                        
+  -- -----                        
+69.9 PySide6                      
+69.4 litert_lm                    
+65.4 ctranslate2                  
+64.1 av.libs                      
+48.2 onnxruntime                  
+20.2 numpy.libs                   
+10.7 PIL                          
+ 9.8 cryptography                 
+ 7.7 tokenizers                   
+ 7.7 pikepdf.libs                 
+ 7.5 pypdfium2_raw                
+ 6.7 lxml                         
+ 6.1 numpy                        
+ 3.2 av                           
+ 2.6 pikepdf                      
+ 2.5 assets                       
+ 1.3 faster_whisper               
+ 1.1 shiboken6                    
+ 0.7 winrt                        
+ 0.4 locales                      
+ 0.2 tokenizers-0.23.3.dist-info  
+ 0.2 yaml                         
+ 0.2 numpy-2.5.5.dist-info        
+ 0.1 tqdm-4.70.1.dist-info        
+ 0.1 cryptography-51.0.1.dist-info
+
+==> Gerando o instalador
+
+
+PRONTO! Instalador gerado:
+  D:\a\gotit-windows\gotit-windows\dist\GotIt_Setup_1.0.0.exe
+**********************
+Windows PowerShell transcript end
+End time: 20261224181115
+**********************
