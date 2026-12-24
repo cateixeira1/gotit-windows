@@ -38,8 +38,10 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       OUT: ${{ github.workspace }}\msix-output
-      STORE_IDENTITY_NAME: ${{ inputs.identity_name || vars.STORE_IDENTITY_NAME }}
-      STORE_PUBLISHER: ${{ inputs.publisher || vars.STORE_PUBLISHER }}
+      # Identidade do Got It! no Partner Center (página Product identity; PFN ColorSoftware.GotIt_597630k0h63h8,
+      # ID da Store 9NRZPVTWGFWB). PublisherDisplayName = "Color Software" (em build/msix.ps1 -Store).
+      STORE_IDENTITY_NAME: ${{ inputs.identity_name || vars.STORE_IDENTITY_NAME || 'ColorSoftware.GotIt' }}
+      STORE_PUBLISHER: ${{ inputs.publisher || vars.STORE_PUBLISHER || 'CN=14A65191-FC80-4E0D-8BDB-C2902164E3DC' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
         with:
@@ -178,6 +180,18 @@ jobs:
           & $kit reset
           & $kit test -appxpackagepath $msix -reportoutputpath "$env:OUT\appcert-report.xml"
           "appcert exit code: $LASTEXITCODE" | Tee-Object -FilePath "$env:OUT\appcert.log"
+          # resultado no log (o XML só fica nos artefatos)
+          if (Test-Path "$env:OUT\appcert-report.xml") {
+            [xml]$rx = Get-Content "$env:OUT\appcert-report.xml" -Raw
+            "WACK resultado geral: $($rx.REPORT.OVERALL_RESULT)" | Tee-Object -FilePath "$env:OUT\appcert.log" -Append
+            foreach ($t in $rx.SelectNodes("//TEST")) {
+              $res = "$($t.RESULT.InnerText)".Trim()
+              if ($res -and $res -ne "PASS") {
+                "WACK $res : $($t.NAME) - $(("$($t.MESSAGES.InnerText)" -replace '\s+', ' ').Trim())" |
+                  Tee-Object -FilePath "$env:OUT\appcert.log" -Append
+              }
+            }
+          }
 
       - name: Guardar os resultados
         if: always()
