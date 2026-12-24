@@ -128,6 +128,12 @@ def self_test(report: str) -> int:
                 result["checks"][name] = True
             except Exception as e:
                 result["checks"][name] = f"ausente: {type(e).__name__}"
+        try:                             # telemetria do ONNX Runtime (detector de fala da transcrição) desligada
+            import speech
+            speech.quiet_onnxruntime()
+            result["checks"]["onnx_telemetry_off"] = True
+        except Exception as e:
+            result["checks"]["onnx_telemetry_off"] = f"erro: {type(e).__name__}"
         result["checks"]["sandbox"] = sandbox_check()
         import nuvem                     # 0.7.0: nuvens que Ajustes › Nuvem enxerga (o CI do MSIX compara com e sem pacote)
         result["checks"]["clouds"] = [[name, str(path)] for name, path in nuvem.cloud_folders()]
@@ -142,6 +148,7 @@ def self_test(report: str) -> int:
         result["ok"] = bool(result["checks"]["fts5"] and hard_ok and result["checks"]["vault"] is True and result["checks"]["paste_blocks_files"]
                             and result["checks"]["sandbox"].get("ok")
                             and all(result["checks"][n] is True for n in native)
+                            and result["checks"]["onnx_telemetry_off"] is True
                             and result["checks"]["qt_translations"] is True
                             and all(n > 500 for n in result["checks"]["locales"].values()))
         del app

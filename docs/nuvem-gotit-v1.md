@@ -56,6 +56,12 @@ do arquivo da nuvem (data em ns e tamanho). Só os arquivos da nuvem cuja data o
   nota nova "(conflito dd/mm hh:mm)" na mesma pasta, que sobe na mesma rodada.
 - Apagada para sempre aqui (`sync_gone`): sobe como `gone`, a não ser que a nuvem tenha mudado depois (aí a versão
   da nuvem volta).
+- Mídias de uma nota apagada para sempre saem da nuvem junto com ela. Quem apaga lê a nota da nuvem antes de gravar o
+  `gone`, guarda a lista das mídias (meta `sync_media_gone`) e só tira as que nenhuma outra nota da nuvem cita
+  (inclusive em `doc["ios"]`) e que a biblioteca daqui não usa. Se alguma nota não puder ser lida, nada sai e a
+  conferência fica para outra rodada. Mídias que não eram de uma nota apagada nunca são tocadas. Os outros aparelhos
+  não mandam de volta as mídias de uma nota que só está na Lixeira deles por causa do `gone`; restaurada, ela sobe de
+  novo com as mídias.
 - Mídias: as das notas que sobem vão junto; a primeira rodada de cada abertura confere todas. Até 2 GiB por rodada.
   As que as notas usam e ainda não chegaram pela nuvem são procuradas de novo a cada rodada.
 

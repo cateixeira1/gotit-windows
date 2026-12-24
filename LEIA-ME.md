@@ -24,6 +24,11 @@ O instalador é gerado no GitHub a cada mudança, num Windows de verdade, com os
   - Os arquivos "só na nuvem" do OneDrive e do iCloud para Windows (espaços reservados da nuvem do Windows) são
     aceitos como arquivos comuns. Atalhos e pontos de montagem continuam recusados.
 
+- **Privacidade:**
+  - Apagar um documento para sempre também tira da nuvem as imagens, os áudios, os vídeos e os PDFs dele que nenhum
+    outro documento usa. Antes, eles continuavam na pasta Got It da nuvem.
+  - A telemetria do ONNX Runtime (componente da Microsoft usado na transcrição) é desligada antes do uso.
+
 ### Novidades da 0.7.0 (idiomas e pacote da Microsoft Store)
 - **Got It! em cinco idiomas**: português, inglês, espanhol, alemão e chinês simplificado. Em Ajustes › Idioma, fica
   em "Automático (idioma do Windows)" ou num idioma escolhido; a mudança vale ao abrir o Got It! de novo. Num Windows

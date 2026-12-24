@@ -27,10 +27,19 @@ _model = None
 _lock = threading.Lock()
 
 
+def quiet_onnxruntime() -> None:
+    """O detector de fala do faster-whisper usa o ONNX Runtime, da Microsoft, que vem com telemetria ligada nas
+    versões oficiais (docs/Privacy.md do projeto). Desliga antes de o modelo dele ser aberto. Um evento mínimo de
+    início do próprio componente ainda pode ser registrado no diagnóstico do Windows."""
+    import onnxruntime
+    onnxruntime.disable_telemetry_events()
+
+
 def load(window):
     global _model
     with _lock:
         if _model is None:
+            quiet_onnxruntime()
             from faster_whisper import WhisperModel
             path = models.checked_path(window.store.data_dir, models.SPEECH)               # SHA-256 (G10)
             threads = max(1, (os.cpu_count() or 4) - 1)

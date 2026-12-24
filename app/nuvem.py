@@ -29,6 +29,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 import uuid
@@ -184,6 +185,7 @@ class Downgraded(SyncError):
 
 
 SEALED_KEY = "sync_sealed"          # meta: {"root": pasta da nuvem, "vault": cofre} depois de uma rodada cifrada
+MEDIA_GONE_KEY = "sync_media_gone"  # mídias de notas apagadas para sempre, a tirar da nuvem
 TOMBSTONE = {"gone": True}          # conteúdo selado do aviso de "apagada" (0.6.2, N-1)
 
 
@@ -196,12 +198,26 @@ class Result:
     media_sent: int = 0
     media_received: int = 0
     media_waiting: int = 0
+    media_removed: int = 0               # mídias de documentos apagados que saíram da nuvem
     sealed_now: bool = False
     rejected: list = field(default_factory=list)
     received_ids: set = field(default_factory=set)
     exchange_changed: bool = False
     waiting: int = 0                     # 1.0.0: itens da nuvem que não deu para ler nesta rodada (ainda baixando)
     at: float = 0.0
+
+
+_MEDIA_REF = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
+
+
+def _media_refs(doc) -> set[str]:
+    """Todo SHA-256 citado numa nota da nuvem, inclusive na cópia nativa que o iPhone guarda em doc["ios"]. De
+    propósito é mais largo que model.asset_hashes: serve para nunca tirar da nuvem uma mídia ainda citada."""
+    refs = set(_MEDIA_REF.findall(json.dumps(doc, ensure_ascii=False)))
+    native = doc.get("ios") if isinstance(doc, dict) else None
+    if isinstance(native, dict) and isinstance(native.get("doc"), str):
+        refs.update(_MEDIA_REF.findall(base64.b64decode(native["doc"], validate=True).decode("utf-8")))
+    return refs
 
 
 def _sig(*parts) -> str:
@@ -338,7 +354,7 @@ class Sync:
             self._write_manifest(st.vault.vault_id, converting=True)   # computadores sem cofre param aqui
             _copy_atomic(st.vault.keyfile, self.cloud_keyfile())
         st.restore_rejected = []
-        self._push_gone(res)
+        self._push_gone(res, allow_plain)
         self._pass("folder", res, allow_plain)
         self._pass("note", res, allow_plain)
         if res.conflicts:
@@ -348,6 +364,7 @@ class Sync:
             self._write_manifest(st.vault.vault_id)
             res.sealed_now = True
         self._media(res)
+        self._drop_media(res, allow_plain)
         if st.sealed:
             self._push_keyfile()
             res.exchange_changed = self._sync_exchange()
@@ -364,7 +381,7 @@ class Sync:
             with self.store._tx():
                 db.execute("DELETE FROM sync_items")
                 db.execute("DELETE FROM sync_gone")
-                db.execute("DELETE FROM meta WHERE key=?", (SEALED_KEY,))
+                db.execute("DELETE FROM meta WHERE key IN (?, ?)", (SEALED_KEY, MEDIA_GONE_KEY))
                 db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('sync_root', ?)", (key,))
             self.full_done = False
             self.missing.clear()
@@ -603,7 +620,7 @@ class Sync:
         res.conflicts += 1
 
     # ------------------------------------------------------------------ passada por tipo
-    def _push_gone(self, res: Result) -> None:
+    def _push_gone(self, res: Result, allow_plain: bool) -> None:
         st = self.store
         for g in st.db.execute("SELECT kind, id, at FROM sync_gone").fetchall():
             kind, item_id = g["kind"], g["id"]
@@ -617,6 +634,17 @@ class Sync:
                 # mudou na nuvem depois que foi apagada aqui: a versão da nuvem volta na passada normal
                 st.db.execute("DELETE FROM sync_gone WHERE kind=? AND id=?", (kind, item_id))
                 continue
+            if kind == "note" and now_sig is not None:
+                try:
+                    data = self._read_item(kind, item_id, path, allow_plain)[1]
+                    refs = _media_refs(data.get("doc")) if data is not None else set()
+                except OSError:
+                    res.waiting += 1                   # só na nuvem, sem internet: o aviso vai quando der para ler
+                    continue
+                except ValueError:
+                    refs = set()                       # arquivo estranho: vai só o aviso, nenhuma mídia é tirada
+                if refs:                               # antes do aviso: se a rodada parar no meio, nada se perde
+                    self._set_media_gone(self._media_gone() | {st._akey(d) for d in refs})
             stamp = max(g["at"], model.now_iso())
             csig = self._write_item(kind, item_id, stamp, None)
             self._remember(kind, item_id, "gone", stamp, csig)
@@ -746,7 +774,7 @@ class Sync:
         # cofre, que ainda não chegaram). Antes elas eram apagadas da nuvem sem chegar a lugar nenhum.
         self._media(res)
         self.full_done = False                         # _media manda as mídias cifradas logo em seguida
-        used = st.used_assets()
+        used = self._used_media()
         media = self.root / MEDIA
         for p in media.glob("*/*"):
             m = store_mod.ASSET_NAME.match(p.name)
@@ -834,7 +862,7 @@ class Sync:
         st = self.store
         self._media_budget = MEDIA_PER_RUN
         if not self.full_done:
-            used = st.used_assets()
+            used = self._used_media()
             for digest in sorted(used):
                 self._send_media(digest, res)
             self.missing |= {d for d in used if isinstance(d, str) and store_mod.ASSET_DIGEST.match(d)
@@ -847,6 +875,76 @@ class Sync:
             self.missing = {d for d in before if not st.asset_path(d)}
             res.media_received += len(before) - len(self.missing)
         res.media_waiting = len(self.missing)
+
+    def _cloud_gone(self, item_id: str) -> bool:
+        """A nuvem já diz que esta nota foi apagada para sempre em outro aparelho?"""
+        try:
+            item = json.loads(self._path("note", item_id).read_bytes().decode("utf-8"))
+        except (OSError, ValueError):
+            return False
+        return isinstance(item, dict) and item.get("gone") is True
+
+    def _used_media(self) -> set[str]:
+        """As mídias que este computador mantém na nuvem: as das notas e as da galeria, menos as das notas que só
+        estão na Lixeira daqui porque foram apagadas para sempre em outro aparelho (senão a primeira rodada de cada
+        abertura as mandaria de volta). Se a nota for restaurada, ela sobe de novo com as mídias."""
+        st = self.store
+        used = set(st.band_assets())
+        for r in st.db.execute("SELECT id, json, trashed_at FROM documents").fetchall():
+            if not (r["trashed_at"] and self._cloud_gone(r["id"])):
+                used |= model.asset_hashes(st._doc_json(r))
+        return used
+
+    def _media_gone(self) -> set[str]:
+        """Mídias de notas apagadas para sempre, a conferir (nome na nuvem: SHA-256, ou HMAC com o cofre)."""
+        row = self.store.db.execute("SELECT value FROM meta WHERE key=?", (MEDIA_GONE_KEY,)).fetchone()
+        try:
+            data = json.loads(row["value"]) if row and row["value"] else []
+        except (TypeError, ValueError):
+            return set()
+        return {k for k in data if isinstance(k, str) and store_mod.ASSET_DIGEST.match(k)} if isinstance(data, list) else set()
+
+    def _set_media_gone(self, keys: set[str]) -> None:
+        db = self.store.db
+        if keys:
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (MEDIA_GONE_KEY, json.dumps(sorted(keys))))
+        else:
+            db.execute("DELETE FROM meta WHERE key=?", (MEDIA_GONE_KEY,))
+
+    def _drop_media(self, res: Result, allow_plain: bool) -> None:
+        """Tira da nuvem as mídias das notas apagadas para sempre que nenhuma outra nota usa. Só apaga depois de ler
+        todas as notas da nuvem: se uma não puder ser lida agora, nada sai e a conferência fica para depois. Mídias
+        que não eram de uma nota apagada (da galeria de outro computador, por exemplo) nunca são tocadas."""
+        st, files = self.store, {}
+        gone = self._media_gone()
+        if not gone:
+            return
+        for key in gone:
+            folder = self.root / MEDIA / key[:2]
+            if store_mod._plain_dir(folder):
+                found = [p for p in folder.iterdir() if p.name.split(".")[0] == key and store_mod._plain_file(p)]
+                if found:
+                    files[key] = found
+        if files:
+            used = {st._akey(d) for d in self._used_media()}
+            try:
+                for item_id, (path, _) in self._cloud("note").items():
+                    data = self._read_item("note", item_id, path, allow_plain)[1]
+                    if data is not None:
+                        used |= {st._akey(d) for d in _media_refs(data.get("doc"))}
+            except (OSError, ValueError):
+                return
+        left = set()
+        for key, found in files.items():
+            if key in used:
+                continue                               # se a outra nota for apagada, a mídia volta para a lista
+            for p in found:
+                try:
+                    p.unlink()
+                    res.media_removed += 1
+                except OSError:
+                    left.add(key)                      # em uso pelo programa da nuvem: tenta na próxima rodada
+        self._set_media_gone(left)
 
 
 def merge_identities(cloud, local):
