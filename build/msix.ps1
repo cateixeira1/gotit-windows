@@ -9,7 +9,8 @@ param(
     [string]$IdentityName = "GotIt.Teste",
     [string]$Publisher = "CN=Got It Teste",
     [string]$PublisherDisplayName = "Got It! (teste)",
-    [string]$DisplayName = "Got It!",
+    # nome reservado no Partner Center (sem a exclamação); o manifesto da Store precisa bater com ele
+    [string]$DisplayName = "Got It",
     [switch]$Store,
     [string]$OutDir = "dist\msix"
 )
